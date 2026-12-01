@@ -73,6 +73,7 @@ function gameBadge(game) {
 function eventBadge(type) {
   if (type === "RESTOCK") return '<span class="badge badge-restock">🔥 Retour stock</span>';
   if (type === "PREORDER") return '<span class="badge badge-preorder">⏳ Précommande</span>';
+  if (type === "OUT_OF_STOCK") return '<span class="badge badge-oos">❌ Rupture</span>';
   return '<span class="badge badge-new">🆕 Nouveau</span>';
 }
 

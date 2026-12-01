@@ -470,7 +470,7 @@ def api_alerts(
     if game in {"pokemon", "one_piece"}:
         clauses.append("game = ?")
         params.append(game)
-    if event_type in {"NEW", "RESTOCK", "PREORDER"}:
+    if event_type in {"NEW", "RESTOCK", "PREORDER", "OUT_OF_STOCK"}:
         clauses.append("event_type = ?")
         params.append(event_type)
     if site in {"distriwiz", "pointplus"}:

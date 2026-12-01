@@ -417,6 +417,43 @@ class TestEndToEndApp(unittest.TestCase):
             self.assertEqual(types["Display One Piece OP-11 (EN)"], "NEW")
             self.assertEqual(types["Display Pokémon EV10 (FR)"], "PREORDER")
 
+            # 3. Third scan: 100 goes out_of_stock -> OUT_OF_STOCK alert created once
+            r3 = sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="100",
+                        title="ETB Pokémon EV08 (FR)",
+                        url="https://distriwiz.com/p/100",
+                        game="pokemon",
+                        language="FR",
+                        stock_status="out_of_stock",
+                    ),
+                ],
+            )
+            self.assertEqual(len(r3.created_alerts), 1)
+            self.assertEqual(r3.created_alerts[0]["event_type"], "OUT_OF_STOCK")
+
+            # Staying out_of_stock must NOT duplicate the alert
+            r4 = sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="100",
+                        title="ETB Pokémon EV08 (FR)",
+                        url="https://distriwiz.com/p/100",
+                        game="pokemon",
+                        language="FR",
+                        stock_status="out_of_stock",
+                    ),
+                ],
+            )
+            self.assertEqual(len(r4.created_alerts), 0)
+
     def test_full_api_auth_encryption_pwa_and_cron(self):
         opener_nr, _ = self._new_opener(follow_redirects=False)
         opener, jar = self._new_opener(follow_redirects=True)

@@ -169,6 +169,7 @@ def sync_scraped_products(
             became_in_stock = prev_stock == "out_of_stock" and item.stock_status == "in_stock"
             entered_restock_section = (not prev_restock_section) and item.in_restock_section
             became_preorder = (not prev_preorder) and (item.is_preorder or item.stock_status == "preorder")
+            became_out_of_stock = prev_stock in {"in_stock", "preorder"} and item.stock_status == "out_of_stock"
 
             restock_at = now if (became_in_stock or entered_restock_section) else existing.get("last_restock_at")
 
@@ -209,6 +210,9 @@ def sync_scraped_products(
                         if became_in_stock
                         else "Ajouté à la section Retour en stock"
                     )
+                elif became_out_of_stock:
+                    event_type = "OUT_OF_STOCK"
+                    details = "Passé en rupture de stock"
                 elif became_preorder:
                     event_type = "PREORDER"
                     details = "Disponible en précommande"

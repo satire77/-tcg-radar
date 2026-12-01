@@ -12,6 +12,7 @@ EVENT_META = {
     "NEW": ("🆕", "NOUVEAU PRODUIT"),
     "RESTOCK": ("🔥", "RETOUR EN STOCK"),
     "PREORDER": ("⏳", "PRÉCOMMANDE"),
+    "OUT_OF_STOCK": ("❌", "RUPTURE DE STOCK"),
 }
 
 GAME_META = {
