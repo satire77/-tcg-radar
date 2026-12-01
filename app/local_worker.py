@@ -152,6 +152,12 @@ def main() -> None:
     args = parser.parse_args()
 
     log = _configure_logging(Path(args.log_file))
+    pid_file = base_dir / "worker.pid"
+    if not args.once:
+        try:
+            pid_file.write_text(str(os.getpid()), encoding="utf-8")
+        except Exception:
+            pass
     try:
         asyncio.run(worker_loop(site_key=args.site, run_once=args.once, logger=log))
     except KeyboardInterrupt:

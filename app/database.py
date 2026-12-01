@@ -402,4 +402,10 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
             )
             updated_lang += 1
 
+    # Also clean stale non-TCG alert events (e.g. pens/headphones from an older worker version)
+    alert_rows = db.fetchall("SELECT id, title FROM alert_events")
+    for arow in alert_rows:
+        if classify_tcg_product(title=arow["title"]) is None:
+            db.execute("DELETE FROM alert_events WHERE id = ?", (arow["id"],))
+
     return {"removed": removed, "updated_lang": updated_lang}

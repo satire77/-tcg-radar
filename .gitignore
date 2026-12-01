@@ -7,6 +7,7 @@ venv/
 .env.local
 *.log
 run_pointplus_silent.vbs
+worker.pid
 *.db
 *.sqlite
 *.sqlite3

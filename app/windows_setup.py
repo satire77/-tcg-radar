@@ -83,7 +83,35 @@ def run_test_scan(vpy: Path) -> bool:
     return res.returncode == 0
 
 
+def _stop_running_worker() -> None:
+    """Stop any previously running Point Plus background worker so updates take effect immediately."""
+    pid_file = BASE_DIR / "worker.pid"
+    if pid_file.is_file():
+        try:
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/PID", str(pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except Exception:
+            pass
+        try:
+            pid_file.unlink()
+        except Exception:
+            pass
+    if os.name == "nt":
+        # Fallback for older worker started before worker.pid existed
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "pythonw.exe"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
 def install_windows_task() -> None:
+    _stop_running_worker()
     vpyw = _venv_pythonw()
     vbs_path = BASE_DIR / "run_pointplus_silent.vbs"
     app_dir_str = str(BASE_DIR).replace('"', '""')
@@ -127,6 +155,7 @@ def install_windows_task() -> None:
 
 def uninstall_windows_task() -> None:
     print(f"Arret et suppression de la tache {TASK_NAME}...")
+    _stop_running_worker()
     subprocess.run(["schtasks", "/End", "/TN", TASK_NAME], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     res = subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)
     if res.returncode == 0:
