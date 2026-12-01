@@ -26,8 +26,8 @@ POINTPLUS_BASE = "https://pointplus.nap-retail.com"
 POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/customer/account/login/"
 
 POINTPLUS_DEFAULT_SEARCHES = [
-    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", "one_piece"),
-    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", "pokemon"),
+    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", None),
+    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", None),
 ]
 
 _CATEGORY_INCLUDE_KEYWORDS = (
@@ -54,6 +54,14 @@ _CATEGORY_EXCLUDE_FRAGMENTS = (
     "mailto:",
     "#",
     "/catalogsearch/",
+    "librairie",
+    "livre",
+    "manga",
+    "presse",
+    "papeterie",
+    "coloriage",
+    "peluche",
+    "puzzle",
 )
 
 _OUT_OF_STOCK_HINTS = (

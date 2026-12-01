@@ -370,3 +370,36 @@ def init_db() -> None:
                         now,
                     ),
                 )
+
+        cleanup_catalog_with_filter(db)
+
+
+def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
+    """Re-apply TCG classifier to existing DB products to purge books/mangas/toys and fix language tags."""
+    from app.tcg_filter import classify_tcg_product
+
+    rows = db.fetchall("SELECT id, title, brand, section, game, language FROM products")
+    removed = 0
+    updated_lang = 0
+
+    for row in rows:
+        sec = row.get("section") or ""
+        hint = "pokemon" if sec == "famille-pokemon" else None
+        res = classify_tcg_product(
+            title=row["title"],
+            brand=row.get("brand"),
+            section=sec,
+            section_game_hint=hint,
+        )
+        if res is None:
+            db.execute("DELETE FROM alert_events WHERE product_id = ?", (row["id"],))
+            db.execute("DELETE FROM products WHERE id = ?", (row["id"],))
+            removed += 1
+        elif res.language != row.get("language") or res.game != row.get("game"):
+            db.execute(
+                "UPDATE products SET game = ?, language = ? WHERE id = ?",
+                (res.game, res.language, row["id"]),
+            )
+            updated_lang += 1
+
+    return {"removed": removed, "updated_lang": updated_lang}

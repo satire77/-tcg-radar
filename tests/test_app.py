@@ -119,7 +119,40 @@ class TestUnitComponents(unittest.TestCase):
         self.assertIsNone(classify_tcg_product("Briquet Jetflame Neon Assortis", section="nouveautes"))
         self.assertIsNone(classify_tcg_product("Cendrier en céramique White", section="coming-soon"))
         self.assertIsNone(classify_tcg_product("Peluche Pikachu 25cm", section="nouveautes"))
+        self.assertIsNone(classify_tcg_product("Peluche Pokémon 20 cm", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon XY Double – Tome 4", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon Les Horizons, Tome 19 – Les secrets de ...", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon – Mon maxi-livre cherche-et-trouve des ...", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon – Bienvenue à Paldea ! – Mes scènes cherche-et-trouve", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon – Mon coloriage précieux cherche-et-trouve", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("One Piece T108 - Glénat Manga", section="recherche-one-piece"))
+        self.assertIsNone(classify_tcg_product("Coffret Manga One Piece Tomes 1 à 3", section="recherche-one-piece"))
+        self.assertIsNone(classify_tcg_product("Puzzle Pokémon 1000 pièces", section="recherche-pokemon"))
+
+        # Real TCG products & accessories MUST be kept, with NO false "DE" from French "de"!
+        c_disp = classify_tcg_product("DISPLAY ME02 MEGA INFERNO (COREEN) 30 BOOSTERS", section="nouveautes")
+        self.assertIsNotNone(c_disp)
+        self.assertEqual(c_disp.game, "pokemon")
+        self.assertEqual(c_disp.language, "KR")
+
+        c_gem = classify_tcg_product('GEM PACK VOL.7 "PSYCHO" (CHINOIS)', section="nouveautes")
+        self.assertIsNotNone(c_gem)
+        self.assertEqual(c_gem.game, "pokemon")
+        self.assertEqual(c_gem.language, "CN")
+
+        c_cahier = classify_tcg_product("Pokémon Cahier range-cartes A4", section="recherche-pokemon")
+        self.assertIsNotNone(c_cahier)
+        self.assertEqual(c_cahier.game, "pokemon")
+        self.assertIsNone(c_cahier.language)
+
+        c_feuilles = classify_tcg_product("Pokémon Paquet de 10 feuilles classeur", section="recherche-pokemon")
+        self.assertIsNotNone(c_feuilles)
+        self.assertEqual(c_feuilles.game, "pokemon")
+        self.assertIsNone(c_feuilles.language)  # Must NOT match "de" as German!
+
         self.assertEqual(detect_language("Display Pokémon (KR) Korean"), "KR")
+        self.assertEqual(detect_language("Display Pokémon (DE)"), "DE")
+        self.assertIsNone(detect_language("Coffret de 4 boosters en métal"))
 
     def test_distriwiz_login_and_catalog_parsers(self):
         login_html = """

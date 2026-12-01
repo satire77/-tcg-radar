@@ -26,25 +26,29 @@ _ONE_PIECE_STRONG_PATTERNS = [
     re.compile(r"\bop[\-\s]?(?:0[1-9]|1[0-9]|2[0-5])\b", re.I),
     re.compile(r"\beb[\-\s]?0[1-9]\b", re.I),
     re.compile(r"\bprb[\-\s]?0[1-9]\b", re.I),
-    re.compile(r"\bst[\-\s]?(?:0[1-9]|1[0-9]|2[0-9]|30)\b", re.I),
+    re.compile(r"\bst[\-\s]?(?:0[1-9]|1[0-9]|2[0-9]|3[0-5])\b", re.I),
 ]
 
 _ONE_PIECE_CONTEXT_WORDS = (
     "tcg",
+    "jcc",
+    "card game",
     "card",
     "carte",
+    "cartes",
     "booster",
     "display",
     "deck",
     "starter",
     "bandai",
     "sleeve",
+    "sleeves",
     "pochette",
     "binder",
     "classeur",
+    "range-cartes",
     "coffret",
     "tin",
-    "box",
     "blister",
     "double pack",
     "illustrator",
@@ -58,76 +62,87 @@ _ONE_PIECE_CONTEXT_WORDS = (
 _POKEMON_STRONG_PATTERNS = [
     re.compile(r"\bpokemon\b", re.I),
     re.compile(r"\bpokeball\b|\bpoke\s+ball\b", re.I),
-    re.compile(r"\bpikachu\b|\bdracaufeu\b|\bcharizard\b|\bevoli\b|\beevee\b|\bmewtwo\b|\brayquaza\b|\bectoplasma\b|\bgengar\b", re.I),
+    re.compile(r"\bpikachu\b|\bdracaufeu\b|\bcharizard\b|\bevoli\b|\beevee\b|\bmewtwo\b|\brayquaza\b|\bectoplasma\b|\bgengar\b|\bnoctali\b|\bumbreon\b", re.I),
     re.compile(r"\bscarlet\s*&?\s*violet\b|\becarlate\s*(?:&|et)\s*violet\b", re.I),
-    re.compile(r"\b(?:ev|sv)\s*0?[1-9](?:\.5)?\b|\b(?:ev|sv)\s*1[0-5](?:\.5)?\b", re.I),
+    re.compile(r"\b(?:ev|sv|me)\s*0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)\s*1[0-5](?:\.5)?\b", re.I),
     re.compile(r"\bterastal\b|\bprismatic\s+evolutions?\b|\bdestined\s+rivals\b|\bblack\s+bolt\b|\bwhite\s+flare\b|\bgem\s+pack\b|\b151\b.*\b(?:booster|display|etb|coffret|tin|box)\b", re.I),
 ]
 
 # Other TCGs to exclude unless Pokémon or One Piece is explicitly present
 _OTHER_TCG_EXCLUDE_PATTERNS = [
-    re.compile(r"\b(?:yu[\-\s]?gi[\-\s]?oh|yugioh|ygo|lorcana|magic\s+the\s+gathering|disney\s+lorcana|dragon\s+ball|digimon|flesh\s+and\s+blood|star\s+wars\s+unlimited|weiss\s+schwarz|union\s+arena|gundam\s+card)\b", re.I),
+    re.compile(
+        r"\b(?:yu[\-\s]?gi[\-\s]?oh|yugioh|ygo|lorcana|magic\s+the\s+gathering|disney\s+lorcana|"
+        r"dragon\s+ball|digimon|flesh\s+and\s+blood|star\s+wars\s+unlimited|weiss\s+schwarz|"
+        r"union\s+arena|gundam\s+card)\b",
+        re.I,
+    ),
 ]
 
-# Obvious non-TCG noise items that can appear on general nouveautes/coming-soon pages
+# Unmistakable TCG card & accessory keywords that ALWAYS protect a real TCG item
+_STRICT_TCG_PROTECT_PATTERNS = [
+    re.compile(
+        r"\b(?:booster|boosters|display|displays|etb|elite\s+trainer|coffret\s+dresseur|"
+        r"tripack|tri-?pack|duopack|duo-?pack|checklane|blister|mini[\s\-]?tin|poke[\s\-]?ball\s+tin|"
+        r"upc|ultra[\s\-]?premium|starter\s+deck|deck\s+de\s+combat|battle\s+deck|deck\b|"
+        r"tcg|jcc|card\s+game|range[\s\-]?cartes?|feuilles?\s+(?:de\s+)?classeur|protege[\s\-]?cartes?|"
+        r"sleeves?|toploader|top[\s\-]?loader|binder|portfolio|playmat|tapis\s+de\s+jeu|"
+        r"acrylic|acrylique|gem\s+pack|booster\s+bundle|build\s*&\s*battle|avant[\s\-]?premiere|"
+        r"prerelease|double\s+pack|pack\s+partage)\b",
+        re.I,
+    ),
+    re.compile(r"\b(?:op|eb|prb|st)[\-\s]?\d{2}\b", re.I),
+    re.compile(r"\b(?:ev|sv|me)0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)1[0-5](?:\.5)?\b", re.I),
+]
+
+# Non-TCG products (books, mangas, magazines, plushies, toys, stationery, smoker/food items)
 _NON_TCG_EXCLUDE_PATTERNS = [
-    re.compile(r"\b(?:briquet|cendrier|bong|chicha|charbon|grinder|feuille\s+a\s+rouler|filtre\s+tabac|e-?liquide|puff|vape|cigaret|snus|cbd)\b", re.I),
-    re.compile(r"\b(?:boisson|soda|bonbon|chewing|confiserie|chocolat|energy\s+drink|ramen|nouilles|chips|biscuit)\b", re.I),
-    re.compile(r"\b(?:chaussette|t-?shirt|sweat|casquette|bonnet|pyjama|slip|pantoufle|serviette|parapluie|mug|tasse|gourde|lampe|veilleuse|porte-?cles?|peluche|figurine\s+pop|funko)\b", re.I),
+    # Smoker / tobacco / vape
+    re.compile(
+        r"\b(?:briquet|cendrier|bong|chicha|charbon|grinder|feuille\s+a\s+rouler|"
+        r"filtre\s+tabac|e-?liquide|puff|vape|cigaret|snus|cbd)\b",
+        re.I,
+    ),
+    # Food / drinks
+    re.compile(
+        r"\b(?:boisson|soda|bonbon|chewing|confiserie|chocolat|energy\s+drink|ramen|nouilles|chips|biscuit)\b",
+        re.I,
+    ),
+    # Books, mangas, comics, press, coloring, activity books, stickers
+    re.compile(
+        r"\b(?:manga|mangas|tome|tomes|t\.?\s*\d{1,3}\b|livre|livres|maxi[\s\-]?livre|mini[\s\-]?livre|"
+        r"roman|romans|bande\s+dessinee|bd\b|magazine|revue|coloriage|coloriages|"
+        r"cherche[\s\-]et[\s\-]trouve|mes\s+scenes|bienvenue\s+a\s+paldea|"
+        r"guide\s+officiel|encyclopedie|pokedex|dictionnaire|histoires?\b|contes?\b|"
+        r"cahier\s+de\s+vacances|cahier\s+d['’]?activites?|jeux\s+et\s+activites|"
+        r"agenda|calendrier|poster|posters|stickers?|autocollants?|album\s+panini|panini\s+manga|"
+        r"glenat|kurokawa|hachette|pika\s+edition|kana\b|bibliotheque\s+(?:rose|verte)|"
+        r"edition\s+originale|integrale|coffret\s+manga)\b",
+        re.I,
+    ),
+    # Toys, plushies, figurines, board games, apparel, school supplies, homeware
+    re.compile(
+        r"\b(?:peluche|peluches|figurine|figurines|statuette|banpresto|funko|pop!|"
+        r"puzzle|puzzles|lego|mega\s+construx|mega\s+bloks|playmobil|"
+        r"monopoly|uno\b|dobble|labyrinthe|cluedo|qui\s+est[\s\-]?ce|jeu\s+de\s+societe|"
+        r"clip\s*['’]?n['’]?\s*go|battle\s+figure|dresseur\s+electronique|jouet|jouets|"
+        r"chaussette|chaussettes|t-?shirt|sweat|casquette|bonnet|pyjama|slip|pantoufle|"
+        r"serviette|parapluie|mug|tasse|gourde|bouteille|verre|bol|assiette|lunch\s+box|boite\s+a\s+gouter|"
+        r"lampe|veilleuse|reveil|montre|tirelire|coussin|plaid|couette|drap|"
+        r"sac\s+a\s+dos|trousse|cartable|porte[\s\-]?cles?|porte[\s\-]?monnaie|portefeuille)\b",
+        re.I,
+    ),
 ]
 
-_TCG_OVERRIDE_WORDS = (
-    "booster",
-    "display",
-    "etb",
-    "elite trainer",
-    "coffret dresseur",
-    "coffret",
-    "tripack",
-    "duopack",
-    "blister",
-    "tin",
-    "mini tin",
-    "upc",
-    "ultra premium",
-    "starter",
-    "deck",
-    "tcg",
-    "jcc",
-    "carte",
-    "cartes",
-    "card",
-    "cards",
-    "sleeve",
-    "sleeves",
-    "toploader",
-    "binder",
-    "classeur",
-    "portfolio",
-    "playmat",
-    "tapis de jeu",
-    "acrylic",
-    "acrylique",
-    "gem pack",
-    "bundle",
-    "build & battle",
-    "avant-premiere",
-    "prerelease",
-    "double pack",
-    "case",
-    "box",
-)
-
-# Language patterns (ordered from most specific to generic)
+# Language patterns — strict enough to avoid matching French words like "de" or "en"!
 _LANGUAGE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("FR", re.compile(r"(?:\b(?:fr|vf|francais|francaise|french)\b|\(fr\)|\[fr\])", re.I)),
-    ("EN", re.compile(r"(?:\b(?:en|eng|us|uk|va|anglais|anglaise|english)\b|\(en\)|\[en\]|\(us\))", re.I)),
-    ("JP", re.compile(r"(?:\b(?:jp|jpn|jap|japonais|japonaise|japanese)\b|\(jp\)|\[jp\]|\(jpn\))", re.I)),
-    ("CN", re.compile(r"(?:\b(?:cn|chn|chs|cht|chinois|chinoise|chinese|s-chinese|t-chinese)\b|\(cn\)|\(chinois\)|\[cn\])", re.I)),
-    ("KR", re.compile(r"(?:\b(?:kr|kor|coreen|coreenne|korean)\b|\(kr\)|\[kr\])", re.I)),
-    ("DE", re.compile(r"(?:\b(?:de|ger|allemand|allemande|german)\b|\(de\)|\[de\])", re.I)),
-    ("ES", re.compile(r"(?:\b(?:es|esp|espagnol|espagnole|spanish)\b|\(es\)|\[es\])", re.I)),
-    ("IT", re.compile(r"(?:\b(?:it|ita|italien|italienne|italian)\b|\(it\)|\[it\])", re.I)),
+    ("FR", re.compile(r"(?:\((?:fr|vf)\)|\[(?:fr|vf)\]|\b(?:vf|francais|francaise|french)\b|\bfr\s*$)", re.I)),
+    ("EN", re.compile(r"(?:\((?:en|eng|us|uk|va)\)|\[(?:en|eng|us|uk)\]|\b(?:eng|anglais|anglaise|english)\b)", re.I)),
+    ("JP", re.compile(r"(?:\((?:jp|jpn|jap)\)|\[(?:jp|jpn)\]|\b(?:jp|jpn|jap|japonais|japonaise|japanese)\b)", re.I)),
+    ("CN", re.compile(r"(?:\((?:cn|chn|chs|cht|chinois)\)|\[(?:cn|chn)\]|\b(?:cn|chn|chs|cht|chinois|chinoise|chinese|s-chinese|t-chinese)\b)", re.I)),
+    ("KR", re.compile(r"(?:\((?:kr|kor|coreen)\)|\[(?:kr|kor)\]|\b(?:kr|kor|coreen|coreenne|korean)\b)", re.I)),
+    ("DE", re.compile(r"(?:\((?:de|ger|allemand)\)|\[(?:de|ger)\]|\b(?:ger|allemand|allemande|german|deutsch)\b)", re.I)),
+    ("ES", re.compile(r"(?:\((?:es|esp)\)|\[(?:es|esp)\]|\b(?:esp|espagnol|espagnole|spanish)\b)", re.I)),
+    ("IT", re.compile(r"(?:\((?:it|ita)\)|\[(?:it|ita)\]|\b(?:ita|italien|italienne|italian)\b)", re.I)),
 ]
 
 
@@ -141,18 +156,14 @@ def detect_language(title: str | None) -> Optional[str]:
     return None
 
 
-def _has_tcg_signal(text_norm: str, in_tcg_section: bool) -> bool:
-    if in_tcg_section:
-        return True
-    return any(w in text_norm for w in _TCG_OVERRIDE_WORDS)
+def _is_protected_tcg(text_norm: str) -> bool:
+    return any(p.search(text_norm) for p in _STRICT_TCG_PROTECT_PATTERNS)
 
 
-def _is_non_tcg_noise(text_norm: str, in_tcg_section: bool) -> bool:
-    if any(w in text_norm for w in _TCG_OVERRIDE_WORDS):
+def _is_non_tcg_noise(text_norm: str) -> bool:
+    # Real TCG products (boosters, displays, ETB, tins, decks, sleeves, range-cartes, etc.) are NEVER excluded!
+    if _is_protected_tcg(text_norm):
         return False
-    if in_tcg_section:
-        # Even inside a TCG section, keep almost everything unless clearly smoker/candy/plush without TCG keywords
-        return any(p.search(text_norm) for p in _NON_TCG_EXCLUDE_PATTERNS[:2])
     return any(p.search(text_norm) for p in _NON_TCG_EXCLUDE_PATTERNS)
 
 
@@ -164,7 +175,8 @@ def classify_tcg_product(
 ) -> Optional[TcgClassification]:
     """Classify whether a product belongs to One Piece TCG or Pokémon TCG.
 
-    Returns TcgClassification(game, language) or None if the product is not relevant.
+    Returns TcgClassification(game, language) or None if the product is not relevant
+    (e.g. books, mangas, plushies, toys, or other franchises).
     """
     title_norm = normalize_text(title)
     brand_norm = normalize_text(brand)
@@ -180,14 +192,18 @@ def classify_tcg_product(
         if any(p.search(combined) for p in _OTHER_TCG_EXCLUDE_PATTERNS):
             return None
 
+    # Always filter obvious books, mangas, plushies, toys, and smoker items unless protected by a strict TCG keyword
+    if _is_non_tcg_noise(combined):
+        return None
+
     in_tcg_section = (
         section_game_hint in {"pokemon", "one_piece"}
-        or any(k in section_norm for k in ("carte", "tcg", "pokemon", "one-piece", "one_piece", "one piece"))
+        or any(k in section_norm for k in ("famille-pokemon", "cartes-a-jouer", "tcg", "card"))
     )
 
-    # 1. One Piece check (explicit first so "One Piece" isn't overridden by anything else)
+    # 1. One Piece check
     one_piece_matched = False
-    if "one piece" in combined or "one-piece" in combined or "onepiece" in combined:
+    if has_explicit_one_piece:
         one_piece_matched = True
     elif in_tcg_section and any(p.search(combined) for p in _ONE_PIECE_STRONG_PATTERNS):
         one_piece_matched = True
@@ -199,28 +215,20 @@ def classify_tcg_product(
         one_piece_matched = True
 
     if one_piece_matched:
-        if _is_non_tcg_noise(title_norm, in_tcg_section):
-            return None
-        if not _has_tcg_signal(combined, in_tcg_section) and "bandai" not in combined:
-            # On general sections, ensure a "One Piece" item isn't a random non-TCG gadget
-            if any(p.search(title_norm) for p in _NON_TCG_EXCLUDE_PATTERNS):
-                return None
         return TcgClassification(game="one_piece", language=detect_language(title))
 
     # 2. Pokémon check
     pokemon_matched = False
-    if "pokemon" in combined or "pokemon" in brand_norm:
+    if has_explicit_pokemon:
         pokemon_matched = True
     elif section_game_hint == "pokemon":
         pokemon_matched = True
     elif in_tcg_section and any(p.search(combined) for p in _POKEMON_STRONG_PATTERNS):
         pokemon_matched = True
-    elif any(p.search(combined) for p in _POKEMON_STRONG_PATTERNS) and _has_tcg_signal(combined, in_tcg_section):
+    elif any(p.search(combined) for p in _POKEMON_STRONG_PATTERNS) and _is_protected_tcg(combined):
         pokemon_matched = True
 
     if pokemon_matched:
-        if _is_non_tcg_noise(title_norm, in_tcg_section):
-            return None
         return TcgClassification(game="pokemon", language=detect_language(title))
 
     return None
