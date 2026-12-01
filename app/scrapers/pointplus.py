@@ -26,6 +26,7 @@ POINTPLUS_BASE = "https://pointplus.nap-retail.com"
 POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/customer/account/login/"
 
 POINTPLUS_DEFAULT_SEARCHES = [
+    ("precommandes", "/conseils-et-actus/precommandes.html", None),
     ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", None),
     ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", None),
 ]
@@ -42,6 +43,9 @@ _CATEGORY_INCLUDE_KEYWORDS = (
     "bandai",
     "nouveaut",
     "precommand",
+    "pre-command",
+    "preco",
+    "a-paraitre",
 )
 
 _CATEGORY_EXCLUDE_FRAGMENTS = (
@@ -210,27 +214,69 @@ def _detect_magento_stock(item: Node, title: str, section_name: str) -> tuple[st
     return ("unknown", False)
 
 
+def discover_preorder_sublinks(html: str) -> list[tuple[str, str, Optional[str]]]:
+    """Extract TCG preorder sub-links from Point Plus /conseils-et-actus/precommandes.html if it acts as a hub page."""
+    root = parse_html(html)
+    main_area = (
+        root.find(predicate=lambda n: n.has_class("col-main") or n.has_class("std") or n.tag == "main")
+        or root
+    )
+    sublinks: list[tuple[str, str, Optional[str]]] = []
+    seen: set[str] = set()
+
+    for a in main_area.find_all("a", predicate=lambda n: bool(n.attr("href"))):
+        href = a.attr("href").strip()
+        href_low = href.lower()
+        if not href or any(bad in href_low for bad in _CATEGORY_EXCLUDE_FRAGMENTS):
+            continue
+        full_url = abs_url(POINTPLUS_BASE, href)
+        parsed = urlparse(full_url)
+        if parsed.netloc and "pointplus.nap-retail.com" not in parsed.netloc.lower():
+            continue
+        if full_url in seen or parsed.path in ("", "/", "/conseils-et-actus/precommandes.html"):
+            continue
+        combined = f"{normalize_text(a.text(' '))} {normalize_text(a.attr('title'))} {normalize_text(parsed.path)}"
+        if any(k in combined for k in ("pokemon", "one piece", "one-piece", "tcg", "cartes", "precommand", "pre-command")):
+            seen.add(full_url)
+            label = clean_text(a.text(" ")) or parsed.path.strip("/").split("/")[-1]
+            sublinks.append((f"precommandes:{label[:30]}", full_url, None))
+            if len(sublinks) >= 5:
+                break
+
+    return sublinks
+
+
 def parse_pointplus_catalog_html(
     html: str,
     section_name: str,
     game_hint: Optional[str] = None,
 ) -> tuple[list[ScrapedProduct], Optional[str]]:
-    """Parse Magento 1 RWD catalog/search results page."""
+    """Parse Magento 1 RWD catalog, search, or CMS preorder widget page."""
     root = parse_html(html)
     products: list[ScrapedProduct] = []
 
     containers = root.find_all(
-        predicate=lambda n: bool(n.classes() & {"products-grid", "products-list", "category-products"})
+        predicate=lambda n: bool(
+            n.classes()
+            & {
+                "products-grid",
+                "products-list",
+                "category-products",
+                "widget-product-grid",
+                "widget-new-products",
+                "products-carousel",
+            }
+        )
     )
     items: list[Node] = []
     seen_nodes: set[int] = set()
     for cont in containers:
-        for li in cont.find_all("li", predicate=lambda n: n.has_class("item")):
-            if id(li) not in seen_nodes:
-                seen_nodes.add(id(li))
-                items.append(li)
+        for el in cont.find_all(predicate=lambda n: n.tag in {"li", "div"} and (n.has_class("item") or n.has_class("product-item"))):
+            if id(el) not in seen_nodes:
+                seen_nodes.add(id(el))
+                items.append(el)
     if not items:
-        items = root.find_all("li", predicate=lambda n: n.has_class("item"))
+        items = root.find_all(predicate=lambda n: n.tag in {"li", "div"} and (n.has_class("item") or n.has_class("product-item")))
 
     for item in items:
         name_container = item.find(predicate=lambda n: n.has_class("product-name"))
@@ -386,7 +432,10 @@ class PointPlusScraper:
                     seen_targets.add(url)
                     targets.append((name, url, hint))
 
-            for section_name, start_url, game_hint in targets:
+            idx = 0
+            while idx < len(targets):
+                section_name, start_url, game_hint = targets[idx]
+                idx += 1
                 url: Optional[str] = start_url
                 visited: set[str] = set()
                 for page_num in range(1, 5):
@@ -399,6 +448,14 @@ class PointPlusScraper:
                             break
                         if "/customer/account/login" in resp.url.lower():
                             raise AuthError("Session Point Plus expirée pendant le scan.")
+
+                        # If scanning the main precommandes page, also follow any TCG preorder sub-links
+                        if section_name == "precommandes" and page_num == 1:
+                            for sub_name, sub_url, sub_hint in discover_preorder_sublinks(resp.text):
+                                if sub_url not in seen_targets:
+                                    seen_targets.add(sub_url)
+                                    targets.append((sub_name, sub_url, sub_hint))
+
                         items, next_url = parse_pointplus_catalog_html(
                             resp.text,
                             section_name=section_name,
@@ -413,6 +470,9 @@ class PointPlusScraper:
                                     cur.stock_status = item.stock_status
                                 if item.is_preorder:
                                     cur.is_preorder = True
+                                    cur.section = item.section or cur.section
+                                    if cur.stock_status != "out_of_stock":
+                                        cur.stock_status = "preorder"
                                 if not cur.price_text and item.price_text:
                                     cur.price_text = item.price_text
                                 if not cur.image_url and item.image_url:

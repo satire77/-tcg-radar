@@ -279,6 +279,24 @@ class TestUnitComponents(unittest.TestCase):
         self.assertEqual(items[1].stock_status, "out_of_stock")
         self.assertEqual(next_url, "https://pointplus.nap-retail.com/catalogsearch/result/?p=2&q=pokemon")
 
+        # Verify /conseils-et-actus/precommandes.html tagging and hub sub-links
+        from app.scrapers.pointplus import discover_preorder_sublinks
+
+        preorder_items, _ = parse_pointplus_catalog_html(grid_html, section_name="precommandes")
+        self.assertTrue(preorder_items[0].is_preorder)
+        self.assertEqual(preorder_items[0].stock_status, "preorder")
+
+        hub_html = """
+        <div class="col-main">
+          <a href="/precommandes-pokemon-me03.html">Précommandes Pokémon ME03</a>
+          <a href="/precommandes-one-piece-op12.html">Précommandes One Piece OP-12</a>
+          <a href="/librairie/manga.html">Mangas</a>
+        </div>
+        """
+        subs = discover_preorder_sublinks(hub_html)
+        self.assertEqual(len(subs), 2)
+        self.assertTrue(all(name.startswith("precommandes:") for name, _, _ in subs))
+
     def test_active_hours_paris(self):
         tz = ZoneInfo("Europe/Paris")
         self.assertTrue(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 7, 0, tzinfo=tz))[0])
