@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111622" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TCG Radar" />
+  <meta name="description" content="Surveillance privée Pokémon TCG et One Piece TCG sur Distriwiz et Point Plus." />
+  <title>TCG Radar</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-row">
+        <img src="/static/icons/icon-180.png" alt="TCG Radar" class="brand-icon" />
+        <div>
+          <h1 class="brand-title">TCG Radar</h1>
+          <div class="brand-sub">
+            <span id="header-dot" class="status-dot"></span>
+            <span id="header-status">Chargement...</span>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-scan-now" class="btn btn-primary btn-sm" type="button">
+        Scanner
+      </button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- TAB 1: ALERTES -->
+    <section id="view-alerts" class="view active" aria-label="Alertes">
+      <div id="setup-banner" class="setup-banner" style="display:none;">
+        <h3>Démarrage rapide</h3>
+        <p>Complète ces 2 réglages pour recevoir tes alertes instantanées sur iPhone :</p>
+        <div class="setup-steps">
+          <button id="banner-sites-btn" type="button" class="setup-chip">1. Ajouter tes comptes grossistes</button>
+          <button id="banner-tg-btn" type="button" class="setup-chip">2. Connecter Telegram</button>
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-tile">
+          <div id="stat-alerts-24h" class="metric-value">0</div>
+          <div class="metric-label">Alertes (24h)</div>
+        </div>
+        <div class="metric-tile">
+          <div id="stat-products" class="metric-value">0</div>
+          <div class="metric-label">Produits suivis</div>
+        </div>
+        <div class="metric-tile">
+          <div id="stat-sites" class="metric-value">0/2</div>
+          <div class="metric-label">Sites actifs</div>
+        </div>
+      </div>
+
+      <div class="filter-scroll" id="alert-game-filters">
+        <button class="chip active" data-game="all" type="button">Tous les jeux</button>
+        <button class="chip" data-game="pokemon" type="button">⚡ Pokémon</button>
+        <button class="chip" data-game="one_piece" type="button">🏴‍☠️ One Piece</button>
+      </div>
+
+      <div class="filter-scroll" id="alert-type-filters">
+        <button class="chip active" data-type="all" type="button">Tout</button>
+        <button class="chip" data-type="NEW" type="button">🆕 Nouveaux</button>
+        <button class="chip" data-type="RESTOCK" type="button">🔥 Retours stock</button>
+        <button class="chip" data-type="PREORDER" type="button">⏳ Précommandes</button>
+      </div>
+
+      <div id="alerts-list" class="item-list"></div>
+    </section>
+
+    <!-- TAB 2: CATALOGUE -->
+    <section id="view-catalog" class="view" aria-label="Catalogue">
+      <div class="search-wrap">
+        <input
+          id="catalog-search"
+          type="search"
+          class="input"
+          placeholder="Rechercher un coffret, display, booster, OP-10..."
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="filter-scroll" id="catalog-game-filters">
+        <button class="chip active" data-game="all" type="button">Tous</button>
+        <button class="chip" data-game="pokemon" type="button">⚡ Pokémon</button>
+        <button class="chip" data-game="one_piece" type="button">🏴‍☠️ One Piece</button>
+      </div>
+
+      <div class="filter-scroll" id="catalog-site-filters">
+        <button class="chip active" data-site="all" type="button">Tous les sites</button>
+        <button class="chip" data-site="distriwiz" type="button">Distriwiz</button>
+        <button class="chip" data-site="pointplus" type="button">Point Plus</button>
+      </div>
+
+      <div id="catalog-list" class="item-list"></div>
+    </section>
+
+    <!-- TAB 3: SITES GROSSISTES -->
+    <section id="view-sites" class="view" aria-label="Sites grossistes">
+      <p class="section-label">Comptes grossistes (mots de passe chiffrés)</p>
+      <div id="sites-container"></div>
+    </section>
+
+    <!-- TAB 4: RÉGLAGES -->
+    <section id="view-settings" class="view" aria-label="Réglages">
+      <p class="section-label">Alertes instantanées Telegram</p>
+      <div class="card">
+        <div class="toggle-row">
+          <div>
+            <div class="card-title">Activer les alertes Telegram</div>
+            <div class="card-subtitle">Notification immédiate sur ton iPhone dès qu'un produit bouge</div>
+          </div>
+          <label class="switch">
+            <input id="tg-enabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="field" style="margin-top:10px;">
+          <label for="tg-token">Clé du bot Telegram (Token @BotFather)</label>
+          <input
+            id="tg-token"
+            type="password"
+            class="input"
+            placeholder="Coller le token donné par @BotFather"
+            autocomplete="off"
+          />
+          <p id="tg-token-hint" class="field-hint">Chiffré automatiquement dans la base de données.</p>
+        </div>
+
+        <div class="field">
+          <label for="tg-chat-id">Identifiant de discussion (Chat ID)</label>
+          <input
+            id="tg-chat-id"
+            type="text"
+            class="input"
+            placeholder="Ex. 123456789 (ou clique sur Détecter)"
+            autocomplete="off"
+          />
+          <p class="field-hint">Ouvre ton bot sur Telegram, envoie « /start », puis touche « Détecter mon Chat ID ».</p>
+        </div>
+
+        <div class="btn-group">
+          <button id="btn-tg-detect" type="button" class="btn btn-secondary">Détecter mon Chat ID</button>
+          <button id="btn-tg-save" type="button" class="btn btn-primary">Enregistrer</button>
+        </div>
+        <div style="margin-top:8px;">
+          <button id="btn-tg-test" type="button" class="btn btn-secondary btn-block">Envoyer un message test</button>
+        </div>
+      </div>
+
+      <p class="section-label">Surveillance automatique (Heure de Paris)</p>
+      <div class="card">
+        <div class="field-row">
+          <div class="field">
+            <label for="sched-start">Début (heure)</label>
+            <select id="sched-start" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="sched-end">Fin (heure)</label>
+            <select id="sched-end" class="select"></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sched-interval">Fréquence de vérification</label>
+          <select id="sched-interval" class="select">
+            <option value="15">Toutes les 15 minutes</option>
+            <option value="20">Toutes les 20 minutes (recommandé)</option>
+            <option value="30">Toutes les 30 minutes</option>
+          </select>
+        </div>
+
+        <button id="btn-sched-save" type="button" class="btn btn-primary btn-block">Enregistrer les horaires</button>
+      </div>
+
+      <p class="section-label">Lien pour cron-job.org (Render Gratuit)</p>
+      <div class="card">
+        <p class="card-subtitle" style="margin-bottom:10px;">
+          Copie ce lien secret dans <strong>cron-job.org</strong> (toutes les 15 ou 20 minutes) pour garder la surveillance active toute la journée de 7h à 23h.
+        </p>
+        <div class="copy-box">
+          <input id="cron-url-input" type="text" class="input" readonly />
+          <button id="btn-copy-cron" type="button" class="btn btn-primary">Copier</button>
+        </div>
+      </div>
+
+      <p class="section-label">Derniers scans</p>
+      <div class="card">
+        <div id="recent-scans-list"></div>
+      </div>
+
+      <p class="section-label">Sécurité de ton compte privé</p>
+      <div class="card">
+        <form id="password-form">
+          <div class="field">
+            <label for="pwd-current">Mot de passe actuel</label>
+            <input id="pwd-current" type="password" class="input" required />
+          </div>
+          <div class="field">
+            <label for="pwd-new">Nouveau mot de passe</label>
+            <input id="pwd-new" type="password" class="input" placeholder="6 caractères minimum" required />
+          </div>
+          <button id="btn-pwd-save" type="submit" class="btn btn-secondary btn-block">Changer mon mot de passe</button>
+        </form>
+
+        <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <span id="db-backend-label" style="font-size:12.5px; color:var(--ink-muted);">Base : ...</span>
+          <button id="btn-logout" type="button" class="btn btn-danger btn-sm">Déconnexion</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tab-bar" aria-label="Navigation principale">
+    <div class="tab-bar-inner">
+      <button class="tab-btn active" data-tab="alerts" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+        <span>Alertes</span>
+      </button>
+
+      <button class="tab-btn" data-tab="catalog" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+        </svg>
+        <span>Catalogue</span>
+      </button>
+
+      <button class="tab-btn" data-tab="sites" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M3.6 9h16.8"></path>
+          <path d="M3.6 15h16.8"></path>
+          <path d="M12 3a14 14 0 0 1 0 18"></path>
+          <path d="M12 3a14 14 0 0 0 0 18"></path>
+        </svg>
+        <span>Sites</span>
+      </button>
+
+      <button class="tab-btn" data-tab="settings" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Réglages</span>
+      </button>
+    </div>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

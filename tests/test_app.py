@@ -1,0 +1,450 @@
+from __future__ import annotations
+
+import http.cookiejar
+import json
+import os
+import socket
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import uvicorn
+
+from app.config import get_settings, normalize_database_url
+from app.database import db_scope, init_db
+from app.scanner import is_within_active_hours, sync_scraped_products
+from app.scrapers.base import ScrapedProduct
+from app.scrapers.distriwiz import (
+    DISTRIWIZ_SECTIONS,
+    extract_distriwiz_login_payload,
+    parse_distriwiz_catalog_html,
+)
+from app.scrapers.pointplus import (
+    discover_pointplus_categories,
+    extract_pointplus_login_payload,
+    parse_pointplus_catalog_html,
+)
+from app.security import (
+    create_session_token,
+    decrypt_secret,
+    derive_fernet_key,
+    encrypt_secret,
+    hash_password,
+    verify_password,
+    verify_session_token,
+)
+from app.tcg_filter import classify_tcg_product, detect_language
+
+
+class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class TestUnitComponents(unittest.TestCase):
+    def test_database_url_normalization(self):
+        self.assertEqual(normalize_database_url(""), "sqlite:///./tcg_radar.db")
+        self.assertEqual(normalize_database_url(None), "sqlite:///./tcg_radar.db")
+        self.assertEqual(
+            normalize_database_url("postgres://user:pass@ep-cool.neon.tech/neondb?sslmode=require"),
+            "postgresql://user:pass@ep-cool.neon.tech/neondb?sslmode=require",
+        )
+        self.assertEqual(
+            normalize_database_url("postgresql+psycopg://user:pass@host/db"),
+            "postgresql://user:pass@host/db",
+        )
+
+    def test_security_fernet_passwords_and_30day_cookie(self):
+        os.environ["ENCRYPTION_KEY"] = "arbitrary-render-generated-secret-value"
+        os.environ["SECRET_KEY"] = "test-session-secret-value"
+        get_settings.cache_clear()
+
+        key = derive_fernet_key("arbitrary-render-generated-secret-value")
+        self.assertEqual(len(key), 44)
+
+        enc = encrypt_secret("MonMotDePasseGrossiste!2026")
+        self.assertIsNotNone(enc)
+        self.assertNotIn("MonMotDePasseGrossiste", enc)
+        self.assertEqual(decrypt_secret(enc), "MonMotDePasseGrossiste!2026")
+
+        hashed = hash_password("SuperSecret123")
+        self.assertTrue(verify_password("SuperSecret123", hashed))
+        self.assertFalse(verify_password("WrongPass", hashed))
+
+        token = create_session_token("admin")
+        self.assertEqual(verify_session_token(token, max_age_days=30), "admin")
+        self.assertIsNone(verify_session_token(token + "tampered", max_age_days=30))
+
+    def test_tcg_filter_and_language_detection(self):
+        c1 = classify_tcg_product("ETB Pokémon Écarlate et Violet EV08 (FR)", brand="POKEMON")
+        self.assertIsNotNone(c1)
+        self.assertEqual(c1.game, "pokemon")
+        self.assertEqual(c1.language, "FR")
+
+        c2 = classify_tcg_product(
+            "GEM PACK BADGE SET VOL 2 (CHINOIS)",
+            section="famille-pokemon",
+            section_game_hint="pokemon",
+        )
+        self.assertIsNotNone(c2)
+        self.assertEqual(c2.game, "pokemon")
+        self.assertEqual(c2.language, "CN")
+
+        c3 = classify_tcg_product("Booster Box Terastal Festival sv8a JPN", brand="POKEMON")
+        self.assertIsNotNone(c3)
+        self.assertEqual(c3.game, "pokemon")
+        self.assertEqual(c3.language, "JP")
+
+        c4 = classify_tcg_product("Display One Piece Card Game OP-10 Royal Blood (EN)", brand="BANDAI")
+        self.assertIsNotNone(c4)
+        self.assertEqual(c4.game, "one_piece")
+        self.assertEqual(c4.language, "EN")
+
+        c5 = classify_tcg_product("One Piece Starter Deck ST-21 (FR)")
+        self.assertIsNotNone(c5)
+        self.assertEqual(c5.game, "one_piece")
+        self.assertEqual(c5.language, "FR")
+
+        self.assertIsNone(classify_tcg_product("Briquet Jetflame Neon Assortis", section="nouveautes"))
+        self.assertIsNone(classify_tcg_product("Cendrier en céramique White", section="coming-soon"))
+        self.assertIsNone(classify_tcg_product("Peluche Pikachu 25cm", section="nouveautes"))
+        self.assertEqual(detect_language("Display Pokémon (KR) Korean"), "KR")
+
+    def test_distriwiz_login_and_catalog_parsers(self):
+        login_html = """
+        <form name="aspnetForm" method="post" action="/fr/login.aspx" id="aspnetForm">
+          <input type="hidden" name="__SERVERVIEWSTATEID" value="abc-123" />
+          <input type="hidden" name="__VIEWSTATE" value="" />
+          <input type="hidden" name="__EVENTVALIDATION" value="val-xyz" />
+          <input name="ctl00$ContentPlaceHolder1$TextBoxEmail1" type="email" />
+          <input name="ctl00$ContentPlaceHolder1$TextBoxPassword1" type="password" />
+          <input type="button" name="ctl00$ContentPlaceHolder1$ButtonLogin" value="Se connecter" />
+        </form>
+        """
+        action, payload = extract_distriwiz_login_payload(login_html, "shop@example.com", "secret!")
+        self.assertEqual(action, "https://distriwiz.com/fr/login.aspx")
+        self.assertEqual(payload["__SERVERVIEWSTATEID"], "abc-123")
+        self.assertEqual(payload["__EVENTVALIDATION"], "val-xyz")
+        self.assertEqual(payload["__EVENTTARGET"], "ctl00$ContentPlaceHolder1$ButtonLogin")
+        self.assertEqual(payload["ctl00$ContentPlaceHolder1$TextBoxEmail1"], "shop@example.com")
+        self.assertEqual(payload["ctl00$ContentPlaceHolder1$TextBoxPassword1"], "secret!")
+
+        catalog_html = """
+        <div class="border-product">
+          <div class="product-img">
+            <a href="/fr/produit-display-op10"><img src="/images/ashx/op10.jpg?s_id=77001" alt="DISPLAY ONE PIECE OP-10 (FR)" /></a>
+          </div>
+          <table><tr><td>
+            <h3><span id="ctl00_ContentPlaceHolder1_ItemsGridRepeater_ctl01_ItemDisplay1_LabelId">77001</span></h3>
+            <h3><span id="ctl00_ContentPlaceHolder1_ItemsGridRepeater_ctl01_ItemDisplay1_LabelBrand"><span class="brand">BANDAI</span></span></h3>
+            <h3><a id="ctl00_ContentPlaceHolder1_ItemsGridRepeater_ctl01_ItemDisplay1_HyperLinkDesignatio" href="/fr/produit-display-op10">DISPLAY ONE PIECE OP-10 (FR)</a></h3>
+            <span id="ctl00_LabelPrice">92,50 €</span>
+            <button>Ajouter au panier</button>
+          </td></tr></table>
+        </div>
+        <div class="border-product">
+          <div class="product-img"><img src="/images/ashx/briquet.jpg?s_id=99999" /></div>
+          <table><tr><td>
+            <h3><span id="ctl00_LabelId">99999</span></h3>
+            <h3><a id="ctl00_HyperLinkDesignatio" href="/fr/briquet">Briquet Jetflame X20</a></h3>
+          </td></tr></table>
+        </div>
+        <ul class="pagination"><li><a class="next" href="/fr/cataloguegrille-selection=coming-soon&page=2">Next</a></li></ul>
+        """
+        coming_soon = next(s for s in DISTRIWIZ_SECTIONS if s.name == "coming-soon")
+        items, next_url = parse_distriwiz_catalog_html(catalog_html, coming_soon)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].external_id, "77001")
+        self.assertEqual(items[0].game, "one_piece")
+        self.assertEqual(items[0].language, "FR")
+        self.assertEqual(items[0].price_text, "92,50 €")
+        self.assertTrue(items[0].is_preorder)
+        self.assertEqual(items[0].stock_status, "preorder")
+        self.assertEqual(next_url, "https://distriwiz.com/fr/cataloguegrille-selection=coming-soon&page=2")
+
+    def test_pointplus_login_categories_and_catalog_parsers(self):
+        login_html = """
+        <form action="https://pointplus.nap-retail.com/customer/account/loginPost/" method="post" id="login-form">
+          <input name="form_key" type="hidden" value="fk_987654" />
+          <input name="login[username]" id="email" />
+          <input name="login[password]" id="pass" />
+        </form>
+        """
+        action, payload = extract_pointplus_login_payload(login_html, "me@shop.fr", "pw123")
+        self.assertEqual(action, "https://pointplus.nap-retail.com/customer/account/loginPost/")
+        self.assertEqual(payload["form_key"], "fk_987654")
+        self.assertEqual(payload["login[username]"], "me@shop.fr")
+        self.assertEqual(payload["login[password]"], "pw123")
+
+        nav_html = """
+        <nav class="nav-primary">
+          <a href="/jeux-de-cartes/pokemon.html">Pokémon TCG</a>
+          <a href="/jeux-de-cartes/one-piece.html">One Piece Card Game</a>
+          <a href="/customer/account/">Mon compte</a>
+        </nav>
+        """
+        cats = discover_pointplus_categories(nav_html)
+        self.assertEqual(len(cats), 2)
+        self.assertTrue(any(hint == "pokemon" for _, _, hint in cats))
+        self.assertTrue(any(hint == "one_piece" for _, _, hint in cats))
+
+        grid_html = """
+        <ul class="products-grid">
+          <li class="item">
+            <a class="product-image" href="/pokemon-etb-fr.html"><img src="/media/etb.jpg" alt="ETB Pokémon" /></a>
+            <h2 class="product-name"><a href="/pokemon-etb-fr.html">Coffret ETB Pokémon EV09 (FR)</a></h2>
+            <div class="price-box"><span class="price" id="product-price-4412">38,90 €</span></div>
+            <button class="button btn-cart">Ajouter au panier</button>
+          </li>
+          <li class="item">
+            <h2 class="product-name"><a href="/op09-booster.html">Display One Piece OP-09 (EN)</a></h2>
+            <div class="price-box"><span class="price" id="product-price-4413">89,00 €</span></div>
+            <p class="availability out-of-stock"><span>Épuisé</span></p>
+          </li>
+        </ul>
+        <div class="pages"><a class="next i-next" href="/catalogsearch/result/?p=2&q=pokemon">Suivant</a></div>
+        """
+        items, next_url = parse_pointplus_catalog_html(grid_html, section_name="recherche-pokemon")
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].external_id, "4412")
+        self.assertEqual(items[0].game, "pokemon")
+        self.assertEqual(items[0].stock_status, "in_stock")
+        self.assertEqual(items[0].price_text, "38,90 €")
+        self.assertEqual(items[1].external_id, "4413")
+        self.assertEqual(items[1].game, "one_piece")
+        self.assertEqual(items[1].stock_status, "out_of_stock")
+        self.assertEqual(next_url, "https://pointplus.nap-retail.com/catalogsearch/result/?p=2&q=pokemon")
+
+    def test_active_hours_paris(self):
+        tz = ZoneInfo("Europe/Paris")
+        self.assertTrue(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 7, 0, tzinfo=tz))[0])
+        self.assertTrue(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 22, 59, tzinfo=tz))[0])
+        self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 23, 0, tzinfo=tz))[0])
+        self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 6, 30, tzinfo=tz))[0])
+
+
+class TestEndToEndApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmpdir = tempfile.TemporaryDirectory()
+        db_path = os.path.join(cls.tmpdir.name, "e2e.db")
+        os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
+        os.environ["SECRET_KEY"] = "e2e-secret-key-999"
+        os.environ["ENCRYPTION_KEY"] = "e2e-render-generated-enc-key"
+        os.environ["CRON_TOKEN"] = "e2e-cron-token-xyz"
+        os.environ["ENABLE_INTERNAL_SCHEDULER"] = "false"
+        os.environ["COOKIE_SECURE"] = "false"
+        get_settings.cache_clear()
+        init_db()
+
+        from app.main import app
+
+        cls.port = _free_port()
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        config = uvicorn.Config(app, host="127.0.0.1", port=cls.port, log_level="error")
+        cls.server = uvicorn.Server(config)
+        cls.thread = threading.Thread(target=cls.server.run, daemon=True)
+        cls.thread.start()
+
+        # Wait until /health responds
+        for _ in range(50):
+            try:
+                with urllib.request.urlopen(f"{cls.base_url}/health", timeout=1) as r:
+                    if r.status == 200:
+                        break
+            except Exception:
+                time.sleep(0.1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.should_exit = True
+        cls.thread.join(timeout=5)
+        cls.tmpdir.cleanup()
+        get_settings.cache_clear()
+
+    def _new_opener(self, follow_redirects: bool = True):
+        jar = http.cookiejar.CookieJar()
+        handlers = [urllib.request.HTTPCookieProcessor(jar)]
+        if not follow_redirects:
+            handlers.append(NoRedirectHandler())
+        return urllib.request.build_opener(*handlers), jar
+
+    def _req(self, opener, method: str, path: str, body: dict | None = None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        try:
+            with opener.open(req, timeout=10) as r:
+                return r.status, r.read().decode("utf-8", errors="replace"), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", errors="replace"), dict(e.headers)
+
+    def test_diff_engine_baseline_new_restock_preorder(self):
+        with db_scope() as db:
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'distriwiz'")
+            r1 = sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="100",
+                        title="ETB Pokémon EV08 (FR)",
+                        url="https://distriwiz.com/p/100",
+                        game="pokemon",
+                        language="FR",
+                        stock_status="out_of_stock",
+                    )
+                ],
+            )
+            self.assertTrue(r1.is_baseline_run)
+            self.assertEqual(len(r1.created_alerts), 0)
+
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'distriwiz'")
+            self.assertTrue(bool(site["baseline_completed"]))
+
+            r2 = sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="100",
+                        title="ETB Pokémon EV08 (FR)",
+                        url="https://distriwiz.com/p/100",
+                        game="pokemon",
+                        language="FR",
+                        stock_status="in_stock",
+                    ),
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="101",
+                        title="Display One Piece OP-11 (EN)",
+                        url="https://distriwiz.com/p/101",
+                        game="one_piece",
+                        language="EN",
+                        stock_status="in_stock",
+                    ),
+                    ScrapedProduct(
+                        site_key="distriwiz",
+                        external_id="102",
+                        title="Display Pokémon EV10 (FR)",
+                        url="https://distriwiz.com/p/102",
+                        game="pokemon",
+                        language="FR",
+                        stock_status="preorder",
+                        is_preorder=True,
+                    ),
+                ],
+            )
+            self.assertFalse(r2.is_baseline_run)
+            types = {a["title"]: a["event_type"] for a in r2.created_alerts}
+            self.assertEqual(types["ETB Pokémon EV08 (FR)"], "RESTOCK")
+            self.assertEqual(types["Display One Piece OP-11 (EN)"], "NEW")
+            self.assertEqual(types["Display Pokémon EV10 (FR)"], "PREORDER")
+
+    def test_full_api_auth_encryption_pwa_and_cron(self):
+        opener_nr, _ = self._new_opener(follow_redirects=False)
+        opener, jar = self._new_opener(follow_redirects=True)
+
+        # Public PWA & health endpoints
+        for path in ("/health", "/manifest.webmanifest", "/sw.js", "/static/icons/icon-180.png", "/login"):
+            code, _, _ = self._req(opener, "GET", path)
+            self.assertEqual(code, 200, f"Expected 200 for {path}")
+
+        # Unauthenticated protections
+        code, _, _ = self._req(opener_nr, "GET", "/")
+        self.assertEqual(code, 302)
+        code, _, _ = self._req(opener, "GET", "/api/overview")
+        self.assertEqual(code, 401)
+
+        # Cron auth check
+        code, _, _ = self._req(opener, "GET", "/api/cron/scan?token=wrong")
+        self.assertEqual(code, 401)
+        code, body, _ = self._req(opener, "GET", "/api/cron/scan?token=e2e-cron-token-xyz&force=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["status"], "completed")
+
+        # First-time setup
+        code, body, _ = self._req(opener, "POST", "/api/auth/setup", {"username": "boss", "password": "MyPassword123"})
+        self.assertEqual(code, 200)
+        self.assertTrue(any(c.name == "tcg_radar_session" for c in jar))
+
+        # Second setup blocked
+        code, _, _ = self._req(opener, "POST", "/api/auth/setup", {"username": "hacker", "password": "Password999"})
+        self.assertEqual(code, 403)
+
+        # Authenticated dashboard & alerts
+        code, _, _ = self._req(opener, "GET", "/")
+        self.assertEqual(code, 200)
+        code, body, _ = self._req(opener, "GET", "/api/overview")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["username"], "boss")
+
+        # Save Fernet-encrypted wholesaler password
+        code, _, _ = self._req(
+            opener,
+            "PUT",
+            "/api/sites/distriwiz",
+            {"username": "contact@shop.fr", "password": "SecretWholesalerPassword", "enabled": True},
+        )
+        self.assertEqual(code, 200)
+
+        code, body, _ = self._req(opener, "GET", "/api/sites")
+        self.assertEqual(code, 200)
+        self.assertNotIn("SecretWholesalerPassword", body)
+        with db_scope() as db:
+            row = db.fetchone("SELECT password_enc FROM site_accounts WHERE site_key = 'distriwiz'")
+            self.assertNotIn("SecretWholesalerPassword", row["password_enc"])
+            self.assertEqual(decrypt_secret(row["password_enc"]), "SecretWholesalerPassword")
+
+        # Save Telegram & schedule settings
+        code, _, _ = self._req(
+            opener,
+            "PUT",
+            "/api/settings/telegram",
+            {"bot_token": "123456:ABCDEF", "chat_id": "99887766", "telegram_enabled": True},
+        )
+        self.assertEqual(code, 200)
+        code, _, _ = self._req(
+            opener,
+            "PUT",
+            "/api/settings/schedule",
+            {"scan_start_hour": 7, "scan_end_hour": 23, "scan_interval_minutes": 15},
+        )
+        self.assertEqual(code, 200)
+
+        code, body, _ = self._req(opener, "GET", "/api/settings")
+        self.assertEqual(code, 200)
+        settings_data = json.loads(body)
+        self.assertTrue(settings_data["has_telegram_token"])
+        self.assertEqual(settings_data["telegram_chat_id"], "99887766")
+        self.assertIn("e2e-cron-token-xyz", settings_data["cron_url"])
+
+        # Logout & re-login
+        code, _, _ = self._req(opener, "POST", "/api/auth/logout")
+        self.assertEqual(code, 200)
+        code, _, _ = self._req(opener, "GET", "/api/overview")
+        self.assertEqual(code, 401)
+
+        code, _, _ = self._req(opener, "POST", "/api/auth/login", {"username": "boss", "password": "wrong"})
+        self.assertEqual(code, 401)
+        code, _, _ = self._req(opener, "POST", "/api/auth/login", {"username": "boss", "password": "MyPassword123"})
+        self.assertEqual(code, 200)
+        code, _, _ = self._req(opener, "GET", "/api/overview")
+        self.assertEqual(code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

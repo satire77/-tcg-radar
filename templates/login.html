@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111622" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TCG Radar" />
+  <meta name="description" content="Accès privé TCG Radar — Surveillance Pokémon TCG & One Piece TCG." />
+  <title>TCG Radar — Connexion privée</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card">
+      <div class="auth-brand">
+        <img src="/static/icons/icon-180.png" alt="Logo TCG Radar" class="auth-logo" />
+        <div>
+          <h1>TCG Radar</h1>
+          <p>Pokémon TCG &amp; One Piece TCG</p>
+        </div>
+      </div>
+
+      <p class="auth-intro">{{AUTH_INTRO}}</p>
+
+      <div id="auth-error" class="error-inline" role="alert"></div>
+
+      <form id="auth-form" data-mode="{{AUTH_MODE}}">
+        <div class="field">
+          <label for="username">Identifiant</label>
+          <input
+            id="username"
+            name="username"
+            type="text"
+            class="input"
+            autocomplete="username"
+            placeholder="Ex. monpseudo"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="password">Mot de passe</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            class="input"
+            autocomplete="{{AUTH_AUTOCOMPLETE}}"
+            placeholder="{{AUTH_PLACEHOLDER}}"
+            required
+          />
+        </div>
+
+        <button id="auth-submit" type="submit" class="btn btn-primary btn-block">{{AUTH_BUTTON}}</button>
+      </form>
+
+      <p class="auth-note">
+        Accès privé chiffré • Cookie sécurisé 30 jours
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("auth-form");
+    const errEl = document.getElementById("auth-error");
+    const submitBtn = document.getElementById("auth-submit");
+    const mode = form.dataset.mode;
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.classList.remove("show");
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+
+      submitBtn.disabled = true;
+      const originalText = submitBtn.textContent;
+      submitBtn.innerHTML = '<span class="spinner"></span> Connexion...';
+
+      try {
+        const endpoint = mode === "setup" ? "/api/auth/setup" : "/api/auth/login";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Erreur de connexion.");
+        }
+        window.location.href = "/";
+      } catch (err) {
+        errEl.textContent = err.message || "Erreur inattendue.";
+        errEl.classList.add("show");
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

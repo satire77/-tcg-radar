@@ -1,0 +1,1 @@
+"""TCG Radar application package."""

@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: tcg-radar
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: CRON_TOKEN
+        generateValue: true
+      - key: TIMEZONE
+        value: "Europe/Paris"
+      - key: SCAN_START_HOUR
+        value: "7"
+      - key: SCAN_END_HOUR
+        value: "23"
+      - key: SCAN_INTERVAL_MINUTES
+        value: "20"
+      - key: ENABLE_INTERNAL_SCHEDULER
+        value: "true"

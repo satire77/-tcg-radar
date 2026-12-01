@@ -1,0 +1,411 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+from typing import Optional
+from urllib.parse import urlparse
+
+from app.config import get_settings
+from app.html_dom import Node, parse_html
+from app.scrapers.base import (
+    AuthError,
+    ScrapedProduct,
+    ScraperError,
+    abs_url,
+    build_http_client,
+    clean_text,
+    extract_price,
+)
+from app.tcg_filter import classify_tcg_product, normalize_text
+
+logger = logging.getLogger(__name__)
+
+POINTPLUS_BASE = "https://pointplus.nap-retail.com"
+POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/index.php/customer/account/login/"
+
+POINTPLUS_DEFAULT_SEARCHES = [
+    ("recherche-one-piece", "/index.php/catalogsearch/result/?q=one+piece", "one_piece"),
+    ("recherche-pokemon", "/index.php/catalogsearch/result/?q=pokemon", "pokemon"),
+]
+
+_CATEGORY_INCLUDE_KEYWORDS = (
+    "pokemon",
+    "one piece",
+    "one-piece",
+    "tcg",
+    "cartes",
+    "card game",
+    "trading card",
+    "jeux de cartes",
+    "bandai",
+    "nouveaut",
+    "precommand",
+)
+
+_CATEGORY_EXCLUDE_FRAGMENTS = (
+    "/customer/",
+    "/checkout/",
+    "/wishlist/",
+    "/contacts",
+    "/contact",
+    "javascript:",
+    "mailto:",
+    "#",
+    "/catalogsearch/",
+)
+
+_OUT_OF_STOCK_HINTS = (
+    "epuise",
+    "rupture",
+    "hors stock",
+    "indisponible",
+    "out of stock",
+    "non disponible",
+)
+
+_PREORDER_HINTS = (
+    "precommande",
+    "pre-commande",
+    "preorder",
+    "pre-order",
+    "coming soon",
+    "bientot disponible",
+    "sortie prevue",
+    "a paraitre",
+)
+
+
+def extract_pointplus_login_payload(html: str, username: str, password: str) -> tuple[str, dict[str, str]]:
+    """Parse Magento 1 RWD login form and extract form_key + loginPost action URL."""
+    root = parse_html(html)
+    form = (
+        root.find("form", predicate=lambda n: n.attr("id") == "login-form")
+        or root.find("form", predicate=lambda n: "loginpost" in n.attr("action").lower())
+        or root.find("form")
+    )
+    if not form:
+        raise ScraperError("Formulaire de connexion Point Plus introuvable.")
+
+    action = abs_url(POINTPLUS_BASE, form.attr("action") or "/customer/account/loginPost/")
+    form_key_input = form.find("input", predicate=lambda n: n.attr("name") == "form_key")
+    form_key = form_key_input.attr("value") if form_key_input else ""
+
+    payload = {
+        "form_key": form_key,
+        "login[username]": username,
+        "login[password]": password,
+        "send": "",
+    }
+    return action, payload
+
+
+def discover_pointplus_categories(html: str) -> list[tuple[str, str, Optional[str]]]:
+    """Automatically discover TCG, Pokémon, One Piece, and new/preorder categories in Magento nav."""
+    root = parse_html(html)
+    discovered: list[tuple[str, str, Optional[str]]] = []
+    seen_urls: set[str] = set()
+
+    nav_containers = root.find_all(
+        predicate=lambda n: n.tag in {"nav", "header"}
+        or n.attr("id") == "nav"
+        or bool(n.classes() & {"nav-primary", "header-nav", "megamenu", "menu"})
+    )
+    anchors: list[Node] = []
+    for container in nav_containers:
+        anchors.extend(container.find_all("a", predicate=lambda n: bool(n.attr("href"))))
+    if not anchors:
+        anchors = root.find_all("a", predicate=lambda n: bool(n.attr("href")))
+
+    for a in anchors:
+        href = a.attr("href").strip()
+        if not href:
+            continue
+        href_low = href.lower()
+        if any(bad in href_low for bad in _CATEGORY_EXCLUDE_FRAGMENTS):
+            continue
+
+        full_url = abs_url(POINTPLUS_BASE, href)
+        parsed = urlparse(full_url)
+        if parsed.netloc and "pointplus.nap-retail.com" not in parsed.netloc.lower():
+            continue
+        if full_url in seen_urls or parsed.path in ("", "/"):
+            continue
+
+        text_norm = normalize_text(a.text(" "))
+        url_norm = normalize_text(parsed.path)
+        combined = f"{text_norm} {url_norm}"
+        if not any(kw in combined for kw in _CATEGORY_INCLUDE_KEYWORDS):
+            continue
+
+        seen_urls.add(full_url)
+        game_hint: Optional[str] = None
+        if "one piece" in combined or "one-piece" in combined:
+            game_hint = "one_piece"
+        elif "pokemon" in combined:
+            game_hint = "pokemon"
+
+        label = clean_text(a.text(" ")) or parsed.path.strip("/").split("/")[-1]
+        discovered.append((f"cat:{label[:40]}", full_url, game_hint))
+        if len(discovered) >= 6:
+            break
+
+    return discovered
+
+
+def _extract_magento_external_id(item: Node, url: str, title: str) -> str:
+    pid = item.attr("data-product-id")
+    if pid:
+        return pid.strip()
+
+    price_id_el = item.find(predicate=lambda n: bool(re.search(r"(?:product|old)-price-(\d+)", n.attr("id"), re.I)))
+    if price_id_el:
+        m = re.search(r"(\d+)$", price_id_el.attr("id"))
+        if m:
+            return m.group(1)
+
+    for el in item.find_all(predicate=lambda n: n.tag in {"button", "a"}):
+        blob = f"{el.attr('onclick')} {el.attr('href')}"
+        m = re.search(r"/product/(\d+)", blob)
+        if m:
+            return m.group(1)
+
+    parsed_path = urlparse(url).path.strip("/")
+    if parsed_path:
+        return parsed_path[-140:]
+    return hashlib.sha1(f"{url}|{title}".encode("utf-8")).hexdigest()[:16]
+
+
+def _detect_magento_stock(item: Node, title: str, section_name: str) -> tuple[str, bool]:
+    text_norm = normalize_text(item.text(" "))
+    title_norm = normalize_text(title)
+    section_norm = normalize_text(section_name)
+
+    is_preorder = any(h in text_norm or h in title_norm or h in section_norm for h in _PREORDER_HINTS)
+
+    has_oos_el = bool(item.find(predicate=lambda n: n.has_class("out-of-stock")))
+    if has_oos_el or any(h in text_norm for h in _OUT_OF_STOCK_HINTS):
+        return ("out_of_stock", is_preorder)
+
+    if is_preorder:
+        return ("preorder", True)
+
+    has_cart_btn = bool(
+        item.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
+        or "ajouter au panier" in text_norm
+        or "en stock" in text_norm
+    )
+    if has_cart_btn:
+        return ("in_stock", False)
+
+    return ("unknown", False)
+
+
+def parse_pointplus_catalog_html(
+    html: str,
+    section_name: str,
+    game_hint: Optional[str] = None,
+) -> tuple[list[ScrapedProduct], Optional[str]]:
+    """Parse Magento 1 RWD catalog/search results page."""
+    root = parse_html(html)
+    products: list[ScrapedProduct] = []
+
+    containers = root.find_all(
+        predicate=lambda n: bool(n.classes() & {"products-grid", "products-list", "category-products"})
+    )
+    items: list[Node] = []
+    seen_nodes: set[int] = set()
+    for cont in containers:
+        for li in cont.find_all("li", predicate=lambda n: n.has_class("item")):
+            if id(li) not in seen_nodes:
+                seen_nodes.add(id(li))
+                items.append(li)
+    if not items:
+        items = root.find_all("li", predicate=lambda n: n.has_class("item"))
+
+    for item in items:
+        name_container = item.find(predicate=lambda n: n.has_class("product-name"))
+        name_link = (
+            name_container.find("a", predicate=lambda n: bool(n.attr("href"))) if name_container else None
+        ) or item.find("a", predicate=lambda n: n.has_class("product-image") and bool(n.attr("href")))
+        if not name_link:
+            continue
+
+        title = clean_text(name_link.text()) or clean_text(name_link.attr("title"))
+        img = item.find("img")
+        if not title and img:
+            title = clean_text(img.attr("alt"))
+        if not title:
+            continue
+
+        classification = classify_tcg_product(
+            title=title,
+            brand=None,
+            section=section_name,
+            section_game_hint=game_hint,
+        )
+        if classification is None:
+            continue
+
+        url = abs_url(POINTPLUS_BASE, name_link.attr("href"))
+        image_url = None
+        if img:
+            src = img.attr("data-src") or img.attr("src")
+            if src:
+                image_url = abs_url(POINTPLUS_BASE, src)
+
+        price_el = (
+            item.find(predicate=lambda n: n.has_class("special-price"))
+            or item.find(predicate=lambda n: n.has_class("regular-price"))
+            or item.find(predicate=lambda n: n.has_class("price-box"))
+            or item.find(predicate=lambda n: n.has_class("price"))
+        )
+        price_text = extract_price(price_el.text(" ")) if price_el else extract_price(item.text(" "))
+
+        stock_status, is_preorder = _detect_magento_stock(item, title, section_name)
+        external_id = _extract_magento_external_id(item, url, title)
+
+        products.append(
+            ScrapedProduct(
+                site_key="pointplus",
+                external_id=external_id,
+                title=title,
+                url=url,
+                game=classification.game,
+                language=classification.language,
+                brand=None,
+                section=section_name,
+                image_url=image_url,
+                price_text=price_text,
+                stock_status=stock_status,
+                is_preorder=is_preorder,
+                in_restock_section=False,
+            )
+        )
+
+    next_url: Optional[str] = None
+    pages_box = root.find(predicate=lambda n: n.has_class("pages")) or root
+    next_link = pages_box.find(
+        "a",
+        predicate=lambda n: (n.has_class("next") or n.has_class("i-next")) and bool(n.attr("href")),
+    )
+    if next_link:
+        next_url = abs_url(POINTPLUS_BASE, next_link.attr("href"))
+
+    return products, next_url
+
+
+class PointPlusScraper:
+    site_key = "pointplus"
+
+    def __init__(self, timeout_seconds: float | None = None):
+        self.timeout_seconds = timeout_seconds or get_settings().http_timeout_seconds
+
+    async def _login(self, client, username: str, password: str) -> str:
+        resp_get = await client.get(POINTPLUS_LOGIN_URL)
+        if resp_get.status_code >= 400:
+            raise ScraperError(f"Point Plus inaccessible (HTTP {resp_get.status_code}).")
+
+        action, payload = extract_pointplus_login_payload(resp_get.text, username, password)
+        resp_post = await client.post_form(
+            action,
+            data=payload,
+            headers={
+                "Referer": POINTPLUS_LOGIN_URL,
+                "Origin": POINTPLUS_BASE,
+            },
+        )
+
+        final_url = resp_post.url.lower()
+        body = resp_post.text
+        body_norm = normalize_text(body)
+
+        still_on_login = "/customer/account/login" in final_url
+        has_error = (
+            'class="error-msg"' in body.lower()
+            or "identifiant ou mot de passe" in body_norm
+            or "invalid login" in body_norm
+            or "adresse email ou mot de passe" in body_norm
+        )
+        if still_on_login or has_error:
+            raise AuthError("Échec de connexion à Point Plus : vérifie ton email et ton mot de passe.")
+
+        return body
+
+    async def test_login(self, username: str, password: str) -> tuple[bool, str]:
+        if not username or not password:
+            return False, "Renseigne ton email et ton mot de passe Point Plus."
+        try:
+            async with build_http_client(self.timeout_seconds) as client:
+                await self._login(client, username, password)
+            return True, "Connexion à Point Plus réussie !"
+        except AuthError as exc:
+            return False, str(exc)
+        except Exception as exc:
+            return False, f"Erreur de connexion Point Plus : {exc}"
+
+    async def scrape(self, username: str, password: str) -> list[ScrapedProduct]:
+        merged: dict[str, ScrapedProduct] = {}
+        async with build_http_client(self.timeout_seconds) as client:
+            dashboard_html = await self._login(client, username, password)
+
+            nav_html = dashboard_html
+            try:
+                home_resp = await client.get(POINTPLUS_BASE + "/")
+                if home_resp.status_code == 200 and "/customer/account/login" not in home_resp.url.lower():
+                    nav_html = home_resp.text
+            except Exception:
+                pass
+
+            targets: list[tuple[str, str, Optional[str]]] = [
+                (name, abs_url(POINTPLUS_BASE, path), hint)
+                for name, path, hint in POINTPLUS_DEFAULT_SEARCHES
+            ]
+            seen_targets = {u for _, u, _ in targets}
+            for name, url, hint in discover_pointplus_categories(nav_html):
+                if url not in seen_targets:
+                    seen_targets.add(url)
+                    targets.append((name, url, hint))
+
+            for section_name, start_url, game_hint in targets:
+                url: Optional[str] = start_url
+                visited: set[str] = set()
+                for page_num in range(1, 5):
+                    if not url or url in visited:
+                        break
+                    visited.add(url)
+                    try:
+                        resp = await client.get(url)
+                        if resp.status_code >= 400:
+                            break
+                        if "/customer/account/login" in resp.url.lower():
+                            raise AuthError("Session Point Plus expirée pendant le scan.")
+                        items, next_url = parse_pointplus_catalog_html(
+                            resp.text,
+                            section_name=section_name,
+                            game_hint=game_hint,
+                        )
+                        for item in items:
+                            if item.external_id not in merged:
+                                merged[item.external_id] = item
+                            else:
+                                cur = merged[item.external_id]
+                                if cur.stock_status == "unknown" and item.stock_status != "unknown":
+                                    cur.stock_status = item.stock_status
+                                if item.is_preorder:
+                                    cur.is_preorder = True
+                                if not cur.price_text and item.price_text:
+                                    cur.price_text = item.price_text
+                                if not cur.image_url and item.image_url:
+                                    cur.image_url = item.image_url
+                        url = next_url
+                        if page_num < 4 and url:
+                            await asyncio.sleep(0.25)
+                    except AuthError:
+                        raise
+                    except Exception as exc:
+                        logger.warning("Point Plus page error on %s: %s", url, exc)
+                        break
+
+        return list(merged.values())
