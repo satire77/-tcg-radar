@@ -233,6 +233,24 @@ class TestUnitComponents(unittest.TestCase):
         self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 23, 0, tzinfo=tz))[0])
         self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 6, 30, tzinfo=tz))[0])
 
+    def test_local_worker_env_loader(self):
+        from pathlib import Path
+        from app.local_worker import load_env_file
+
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / ".env.local"
+            env_file.write_text(
+                "# comment\nTEST_WORKER_FOO=bar_value\nTEST_WORKER_QUOTED='hello world'\n",
+                encoding="utf-8",
+            )
+            os.environ.pop("TEST_WORKER_FOO", None)
+            os.environ.pop("TEST_WORKER_QUOTED", None)
+            load_env_file(env_file)
+            self.assertEqual(os.environ.get("TEST_WORKER_FOO"), "bar_value")
+            self.assertEqual(os.environ.get("TEST_WORKER_QUOTED"), "hello world")
+            os.environ.pop("TEST_WORKER_FOO", None)
+            os.environ.pop("TEST_WORKER_QUOTED", None)
+
 
 class TestEndToEndApp(unittest.TestCase):
     @classmethod

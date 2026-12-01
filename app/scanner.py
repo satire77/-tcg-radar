@@ -278,6 +278,7 @@ async def run_scan(
     trigger: str = "manual",
     force: bool = False,
     site_key: Optional[str] = None,
+    ignore_enabled: bool = False,
 ) -> dict:
     """Execute a full scan across configured sites with schedule guard and Telegram alerts."""
     if _SCAN_LOCK.locked():
@@ -316,7 +317,12 @@ async def run_scan(
             tg_token = decrypt_secret(cfg.get("telegram_bot_token_enc"))
             tg_chat_id = (cfg.get("telegram_chat_id") or "").strip()
 
-            if site_key:
+            if site_key and ignore_enabled:
+                site_rows = db.fetchall(
+                    "SELECT * FROM site_accounts WHERE site_key = ? ORDER BY id ASC",
+                    (site_key,),
+                )
+            elif site_key:
                 site_rows = db.fetchall(
                     "SELECT * FROM site_accounts WHERE enabled = ? AND site_key = ? ORDER BY id ASC",
                     (True, site_key),

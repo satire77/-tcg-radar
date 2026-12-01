@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import sys
+from datetime import datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from app.config import get_settings
+from app.database import db_scope, init_db
+from app.scanner import is_within_active_hours, run_scan
+
+
+def load_env_file(path: Path) -> None:
+    """Load simple KEY=VALUE lines from .env.local or .env without overriding existing env vars."""
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+def _configure_logging(log_file: Path) -> logging.Logger:
+    logger = logging.getLogger("tcg_radar.worker")
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
+
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S")
+    file_handler = RotatingFileHandler(
+        log_file,
+        maxBytes=1_500_000,
+        backupCount=2,
+        encoding="utf-8",
+    )
+    file_handler.setFormatter(fmt)
+    logger.addHandler(file_handler)
+
+    if sys.stdout is not None:
+        stream_handler = logging.StreamHandler(sys.stdout)
+        stream_handler.setFormatter(fmt)
+        logger.addHandler(stream_handler)
+
+    return logger
+
+
+def _paris_clock() -> str:
+    return datetime.now(ZoneInfo(get_settings().timezone)).strftime("%H:%M:%S")
+
+
+async def worker_loop(site_key: str, run_once: bool = False, logger: logging.Logger | None = None) -> None:
+    log = logger or logging.getLogger("tcg_radar.worker")
+    init_db()
+    settings = get_settings()
+    log.info("====================================================")
+    log.info("TCG Radar — Surveillance locale (%s)", site_key)
+    log.info("Base connectee : %s", settings.db_backend_label)
+    log.info("====================================================")
+
+    if settings.is_sqlite:
+        log.warning(
+            "DATABASE_URL n'est pas renseigne ! Les alertes ne seront pas synchronisees avec l'iPhone."
+        )
+
+    first_run = True
+    while True:
+        try:
+            with db_scope() as db:
+                cfg = (
+                    db.fetchone(
+                        "SELECT scan_start_hour, scan_end_hour, scan_interval_minutes FROM app_config WHERE id = 1"
+                    )
+                    or {}
+                )
+                start_h = int(cfg.get("scan_start_hour", settings.scan_start_hour))
+                end_h = int(cfg.get("scan_end_hour", settings.scan_end_hour))
+                interval_min = int(cfg.get("scan_interval_minutes", settings.scan_interval_minutes))
+
+            active, _ = is_within_active_hours(start_h, end_h)
+            if first_run or active:
+                log.info("[%s] Lancement du scan (%s)...", _paris_clock(), site_key)
+                res = await run_scan(
+                    trigger="local",
+                    force=first_run or run_once,
+                    site_key=site_key,
+                    ignore_enabled=True,
+                )
+                log.info(
+                    "[%s] Resultat : %s",
+                    _paris_clock(),
+                    res.get("summary") or res.get("message") or res.get("status"),
+                )
+                if res.get("alerts_created"):
+                    log.info(
+                        "[%s] Alertes creees : %s (Telegram envoyes : %s)",
+                        _paris_clock(),
+                        res["alerts_created"],
+                        res.get("telegram_sent", 0),
+                    )
+                first_run = False
+            else:
+                log.info(
+                    "[%s] En pause hors horaires (%02dh-%02dh, heure de Paris).",
+                    _paris_clock(),
+                    start_h,
+                    end_h,
+                )
+
+            if run_once:
+                return
+
+            log.info("[%s] Prochain scan dans %d minutes.", _paris_clock(), interval_min)
+            await asyncio.sleep(max(5, interval_min) * 60)
+        except KeyboardInterrupt:
+            log.info("Arret demande.")
+            return
+        except Exception as exc:
+            log.exception("[%s] Erreur temporaire : %s", _paris_clock(), exc)
+            if run_once:
+                sys.exit(1)
+            log.info("[%s] Nouvelle tentative dans 2 minutes...", _paris_clock())
+            await asyncio.sleep(120)
+
+
+def main() -> None:
+    base_dir = Path(__file__).resolve().parent.parent
+    load_env_file(base_dir / ".env.local")
+    load_env_file(base_dir / ".env")
+    get_settings.cache_clear()
+
+    parser = argparse.ArgumentParser(description="Worker local TCG Radar (Point Plus)")
+    parser.add_argument(
+        "--site",
+        default=os.getenv("WORKER_SITE", "pointplus"),
+        help="Site a surveiller (defaut: pointplus)",
+    )
+    parser.add_argument("--once", action="store_true", help="Effectuer un seul scan puis quitter")
+    parser.add_argument(
+        "--log-file",
+        default=str(base_dir / "pointplus_worker.log"),
+        help="Fichier journal pour le mode silencieux",
+    )
+    args = parser.parse_args()
+
+    log = _configure_logging(Path(args.log_file))
+    try:
+        asyncio.run(worker_loop(site_key=args.site, run_once=args.once, logger=log))
+    except KeyboardInterrupt:
+        log.info("Arrete.")
+
+
+if __name__ == "__main__":
+    main()
