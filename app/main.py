@@ -407,9 +407,9 @@ def api_overview(db: DB = Depends(get_db), user: str = Depends(require_user)):
     active, paris_now = is_within_active_hours(start_h, end_h)
 
     since_24h = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-    total_products = int((db.fetchone("SELECT COUNT(*) AS c FROM products") or {"c": 0})["c"])
-    pokemon_count = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE game = 'pokemon'") or {"c": 0})["c"])
-    one_piece_count = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE game = 'one_piece'") or {"c": 0})["c"])
+    total_products = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE hidden = ?", (False,)) or {"c": 0})["c"])
+    pokemon_count = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE hidden = ? AND game = 'pokemon'", (False,)) or {"c": 0})["c"])
+    one_piece_count = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE hidden = ? AND game = 'one_piece'", (False,)) or {"c": 0})["c"])
     alerts_24h = int(
         (db.fetchone("SELECT COUNT(*) AS c FROM alert_events WHERE created_at >= ?", (since_24h,)) or {"c": 0})["c"]
     )
@@ -530,8 +530,8 @@ def api_products(
     db: DB = Depends(get_db),
     _: str = Depends(require_user),
 ):
-    clauses: list[str] = []
-    params: list = []
+    clauses: list[str] = ["hidden = ?"]
+    params: list = [False]
     if game in {"pokemon", "one_piece"}:
         clauses.append("game = ?")
         params.append(game)
@@ -592,6 +592,21 @@ def api_products(
             for p in rows
         ],
     }
+
+
+@app.post("/api/products/{product_id}/hide")
+def api_hide_product(
+    product_id: int,
+    db: DB = Depends(get_db),
+    _: str = Depends(require_user),
+):
+    row = db.fetchone("SELECT id FROM products WHERE id = ?", (product_id,))
+    if not row:
+        raise HTTPException(status_code=404, detail="Produit introuvable.")
+    db.execute("UPDATE products SET hidden = ?, updated_at = ? WHERE id = ?", (True, utcnow_iso(), product_id))
+    db.execute("DELETE FROM alert_events WHERE product_id = ?", (product_id,))
+    db.commit()
+    return {"ok": True}
 
 
 @app.get("/api/sites")

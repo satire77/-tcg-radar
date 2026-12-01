@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS products (
     stock_status TEXT NOT NULL DEFAULT 'unknown',
     is_preorder INTEGER NOT NULL DEFAULT 0,
     in_restock_section INTEGER NOT NULL DEFAULT 0,
+    hidden INTEGER NOT NULL DEFAULT 0,
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     last_restock_at TEXT,
@@ -158,6 +159,7 @@ CREATE TABLE IF NOT EXISTS products (
     stock_status TEXT NOT NULL DEFAULT 'unknown',
     is_preorder BOOLEAN NOT NULL DEFAULT FALSE,
     in_restock_section BOOLEAN NOT NULL DEFAULT FALSE,
+    hidden BOOLEAN NOT NULL DEFAULT FALSE,
     first_seen_at TIMESTAMPTZ NOT NULL,
     last_seen_at TIMESTAMPTZ NOT NULL,
     last_restock_at TIMESTAMPTZ,
@@ -311,6 +313,14 @@ def init_db() -> None:
         for stmt in [s.strip() for s in schema.split(";") if s.strip()]:
             db.execute(stmt)
 
+        # Safe migration for existing databases created before 'hidden' column existed
+        if db.is_postgres:
+            db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE")
+        else:
+            cols = [c["name"] for c in db.fetchall("PRAGMA table_info(products)")]
+            if "hidden" not in cols:
+                db.execute("ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+
         cfg = db.fetchone("SELECT * FROM app_config WHERE id = 1")
         if cfg is None:
             admin_user = settings.app_username or None
@@ -375,10 +385,14 @@ def init_db() -> None:
 
 
 def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
-    """Re-apply TCG classifier to existing DB products to purge books/mangas/toys and fix language tags."""
+    """Re-apply TCG classifier to existing DB products to hide books/mangas/toys and fix language tags.
+
+    Uses hidden=True instead of deleting rows so an older local worker never treats
+    a filtered item as a brand-new product.
+    """
     from app.tcg_filter import classify_tcg_product
 
-    rows = db.fetchall("SELECT id, title, brand, section, game, language FROM products")
+    rows = db.fetchall("SELECT id, title, brand, section, game, language, hidden FROM products")
     removed = 0
     updated_lang = 0
 
@@ -393,16 +407,19 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
         )
         if res is None:
             db.execute("DELETE FROM alert_events WHERE product_id = ?", (row["id"],))
-            db.execute("DELETE FROM products WHERE id = ?", (row["id"],))
-            removed += 1
-        elif res.language != row.get("language") or res.game != row.get("game"):
+            if not bool(row.get("hidden")):
+                db.execute("UPDATE products SET hidden = ? WHERE id = ?", (True, row["id"]))
+                removed += 1
+        elif not bool(row.get("hidden")) and (
+            res.language != row.get("language") or res.game != row.get("game")
+        ):
             db.execute(
                 "UPDATE products SET game = ?, language = ? WHERE id = ?",
                 (res.game, res.language, row["id"]),
             )
             updated_lang += 1
 
-    # Also clean stale non-TCG alert events (e.g. pens/headphones from an older worker version)
+    # Also clean stale non-TCG alert events (e.g. pens/headphones/bags from an older worker version)
     alert_rows = db.fetchall("SELECT id, title FROM alert_events")
     for arow in alert_rows:
         if classify_tcg_product(title=arow["title"]) is None:

@@ -310,12 +310,27 @@ async function loadProducts() {
               </div>
               <div class="product-actions">
                 <a class="link-open" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Ouvrir sur ${esc(siteLabel)} ↗</a>
+                <button class="btn-dismiss" type="button" data-hide-product-id="${p.id}">Masquer</button>
               </div>
             </div>
           </article>
         `;
       })
       .join("");
+
+    listEl.querySelectorAll("[data-hide-product-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.hideProductId;
+        try {
+          await apiFetch(`/api/products/${id}/hide`, { method: "POST" });
+          showToast("Article masqué définitivement", "success");
+          loadProducts();
+          loadOverview();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
   } catch (err) {
     listEl.innerHTML = `<div class="empty-state"><p>${esc(err.message)}</p></div>`;
   }

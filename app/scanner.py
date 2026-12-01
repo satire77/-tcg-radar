@@ -153,6 +153,9 @@ def sync_scraped_products(
                     }
                 )
         else:
+            if bool(existing.get("hidden")):
+                continue
+
             prev_stock = existing["stock_status"]
             prev_preorder = bool(existing["is_preorder"])
             prev_restock_section = bool(existing["in_restock_section"])

@@ -612,7 +612,35 @@ class TestEndToEndApp(unittest.TestCase):
 
         code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&sort=created")
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body)["total"], 3)
+        created_data = json.loads(body)
+        self.assertEqual(created_data["total"], 3)
+
+        # Hide p-out permanently: disappears from catalog & never re-alerts on future scan
+        p_out_id = next(p["id"] for p in created_data["products"] if p["external_id"] == "p-out")
+        code, _, _ = self._req(opener, "POST", f"/api/products/{p_out_id}/hide")
+        self.assertEqual(code, 200)
+
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["total"], 2)
+
+        with db_scope() as db:
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            res_after_hide = sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="pointplus",
+                        external_id="p-out",
+                        title="Display One Piece Rupture",
+                        url="https://pointplus.nap-retail.com/p-out",
+                        game="one_piece",
+                        stock_status="in_stock",
+                    )
+                ],
+            )
+            self.assertEqual(len(res_after_hide.created_alerts), 0)
 
 
 if __name__ == "__main__":
