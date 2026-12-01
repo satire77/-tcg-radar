@@ -136,8 +136,16 @@ class TestUnitComponents(unittest.TestCase):
         self.assertIsNone(classify_tcg_product("Pokémon Chargeur téléphone Pikachu à induction", section="recherche-pokemon"))
         self.assertIsNone(classify_tcg_product("Pokémon POP Pikachu", section="recherche-pokemon"))
         self.assertIsNone(classify_tcg_product("Plan Merchandising Pokémon – Tête de gondole Noël", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Tote bag marine Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Toupie de combat avec lanceur PokéBall Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Valise 54 cm rouge et blanc Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Grand memory Pokémon Ravensburger", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Cabas écru 57cm Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Coffret Arène de Combat Pokémon avec 2 Toupies", section="recherche-pokemon"))
 
         # Real TCG products & accessories MUST be kept, with NO false "DE" from French "de"!
+        self.assertIsNotNone(classify_tcg_product("Album 9 cases A4 pour 396 cartes Pokémon Phoenix", section="recherche-pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Bundle 6 boosters ME 2.5 Méga-Évolution – Héros", section="recherche-pokemon"))
         self.assertIsNotNone(classify_tcg_product("Kit du dresseur 2026 Pokémon", section="recherche-pokemon"))
         self.assertIsNotNone(classify_tcg_product("Protection acrylique pour Pokébox Pokémon Phoenix", section="recherche-pokemon"))
         self.assertIsNotNone(classify_tcg_product("Protèges Cartes Pokémon Générique", section="recherche-pokemon"))

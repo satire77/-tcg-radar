@@ -85,6 +85,7 @@ _STRICT_TCG_PROTECT_PATTERNS = [
         r"pokebox|poke[\s\-]?box|tripack|tri-?pack|duopack|duo-?pack|checklane|blister|mini[\s\-]?tin|"
         r"poke[\s\-]?ball\s+tin|upc|ultra[\s\-]?premium|starter\s+deck|deck\s+de\s+combat|battle\s+deck|deck\b|"
         r"tcg|jcc|card\s+game|range[\s\-]?cartes?|feuilles?\s+(?:de\s+)?classeur|proteges?[\s\-]?cartes?|"
+        r"album\s+\d+\s+cases?|pour\s+\d+\s+cartes|"
         r"sleeves?|toploader|top[\s\-]?loader|binder|portfolio|playmat|tapis\s+de\s+jeu|"
         r"acrylic|acrylique|gem\s+pack|booster\s+bundle|build\s*&\s*battle|avant[\s\-]?premiere|"
         r"prerelease|double\s+pack|pack\s+partage)\b",
@@ -94,7 +95,7 @@ _STRICT_TCG_PROTECT_PATTERNS = [
     re.compile(r"\b(?:ev|sv|me)0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)1[0-5](?:\.5)?\b", re.I),
 ]
 
-# Non-TCG products (books, mangas, magazines, plushies, toys, pens, audio/high-tech, store displays)
+# Non-TCG products (books, mangas, magazines, plushies, toys, pens, audio/high-tech, bags, store displays)
 _NON_TCG_EXCLUDE_PATTERNS = [
     # Smoker / tobacco / vape
     re.compile(
@@ -121,11 +122,13 @@ _NON_TCG_EXCLUDE_PATTERNS = [
         r"carnet|bloc[\s\-]?notes?|papier\s+cadeau|enveloppe|papertoy|origami|maquette|a\s+creer)\b",
         re.I,
     ),
-    # Toys, plushies, figurines, high-tech/audio, board games, apparel, school supplies, homeware, store PLV
+    # Toys, plushies, figurines, high-tech/audio, board games, bags/luggage, apparel, homeware, store PLV
     re.compile(
         r"\b(?:peluche|peluches|figurine|figurines|statuette|banpresto|funko|pop!(?!\s+series)|\bpop\b(?!\s+series)|"
         r"puzzle|puzzles|lego|mega\s+construx|mega\s+bloks|playmobil|"
-        r"monopoly|uno\b|dobble|labyrinthe|cluedo|qui\s+est[\s\-]?ce|jeu\s+de\s+societe|"
+        r"monopoly|uno\b|dobble|labyrinthe|cluedo|qui\s+est[\s\-]?ce|jeu\s+de\s+societe|jeu\s+de\s+plateau|"
+        r"memory\b|ravensburger|dominos?|triominos|puissance\s+4|mille\s+bornes|"
+        r"toupie|toupies|arene\s+de\s+combat|lanceur\b|"
         r"clip\s*['’]?n['’]?\s*go|battle\s+figure|dresseur\s+electronique|jouet|jouets|"
         r"ecouteur|ecouteurs|tws\b|casque\s+filaire|casque\s+audio|casque\s+bluetooth|kidsafe|"
         r"enceinte|chargeur|induction|powerbank|batterie\s+externe|cable\s+usb|coque\s+telephone|"
@@ -134,7 +137,9 @@ _NON_TCG_EXCLUDE_PATTERNS = [
         r"chaussette|chaussettes|t-?shirt|sweat|casquette|bonnet|pyjama|slip|pantoufle|"
         r"serviette|parapluie|mug|tasse|gourde|bouteille|verre|bol|assiette|lunch\s+box|boite\s+a\s+gouter|"
         r"lampe|veilleuse|reveil|montre|tirelire|coussin|plaid|couette|drap|"
-        r"sac\s+a\s+dos|trousse|cartable|porte[\s\-]?cles?|porte[\s\-]?monnaie|portefeuille)\b",
+        r"tote\s*bag|cabas|valise|valises|bagage|sac\s+a\s+dos|sac\s+de\s+voyage|sac\s+de\s+sport|"
+        r"sac\s+bandouliere|sac\s+isotherme|sac\s+shopping|sac\s+reutilisable|"
+        r"trousse|cartable|porte[\s\-]?cles?|porte[\s\-]?monnaie|portefeuille)\b",
         re.I,
     ),
 ]
