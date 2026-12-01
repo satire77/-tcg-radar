@@ -537,9 +537,15 @@ def api_products(
     if site in {"distriwiz", "pointplus"}:
         clauses.append("site_key = ?")
         params.append(site)
-    if stock in {"in_stock", "preorder", "out_of_stock"}:
+    if stock == "in_stock":
         clauses.append("stock_status = ?")
-        params.append(stock)
+        params.append("in_stock")
+    elif stock == "preorder":
+        clauses.append("(stock_status = ? OR is_preorder = ?)")
+        params.extend(["preorder", True])
+    elif stock == "out_of_stock":
+        clauses.append("(stock_status IN (?, ?) AND is_preorder = ?)")
+        params.extend(["out_of_stock", "unknown", False])
     search = q.strip()
     if search:
         like_pat = f"%{search.lower()}%"

@@ -78,6 +78,10 @@ _OUT_OF_STOCK_HINTS = (
     "temporairement indisponible",
     "stock : 0",
     "stock: 0",
+    "me prevenir",
+    "etre averti",
+    "alerte stock",
+    "reappro",
 )
 
 _PREORDER_HINTS = (
@@ -173,18 +177,25 @@ def _detect_card_stock(card: Node, title: str, section: SectionSpec) -> tuple[st
     has_cart_action = bool(
         card.find(
             "input",
-            predicate=lambda n: bool(re.search(r"number|submit|button", n.attr("type"), re.I))
-            and bool(re.search(r"Add|Cart|Panier|Qty|Qte|Basket", n.attr("id"), re.I)),
+            predicate=lambda n: bool(re.search(r"number|submit|button|text", n.attr("type"), re.I))
+            and bool(re.search(r"Add|Cart|Panier|Qty|Qte|Quantit|Basket|RadNumeric", n.attr("id"), re.I)),
         )
-        or card.find("a", predicate=lambda n: bool(re.search(r"Add|Cart|Panier|Basket", n.attr("id"), re.I)))
+        or card.find("a", predicate=lambda n: bool(re.search(r"Add|Cart|Panier|Basket|Order|Buy", n.attr("id"), re.I)))
         or card.find("button", predicate=lambda n: bool(re.search(r"ajouter|panier|commander", n.text(), re.I)))
-        or card.find(predicate=lambda n: bool(re.search(r"fa-shopping-cart|add-to-cart|in-stock", n.attr("class"), re.I)))
+        or card.find(predicate=lambda n: bool(re.search(r"fa-shopping-cart|fa-cart|add-to-cart|in-stock", n.attr("class"), re.I)))
     )
     if has_cart_action or any(h in card_text_norm for h in _IN_STOCK_HINTS):
         return ("in_stock", False)
 
     if section.is_restock_section:
         return ("in_stock", False)
+
+    # If the card is from a logged-in page (no "LinkButtonLogin") and has no add-to-cart action, treat as out of stock
+    has_login_prompt = bool(
+        card.find("a", predicate=lambda n: "linkbuttonlogin" in n.attr("id").lower())
+    )
+    if not has_login_prompt:
+        return ("out_of_stock", False)
 
     return ("unknown", False)
 

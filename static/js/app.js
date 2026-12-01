@@ -5,6 +5,7 @@ const state = {
   alertGame: "all",
   alertType: "all",
   catalogGame: "all",
+  catalogStock: "all",
   catalogSite: "all",
   catalogQuery: "",
   toastTimer: null,
@@ -75,10 +76,10 @@ function eventBadge(type) {
 }
 
 function stockBadge(status, isPreorder) {
-  if (status === "out_of_stock") return '<span class="badge badge-oos">Rupture</span>';
+  if (status === "out_of_stock") return '<span class="badge badge-oos">Non en stock</span>';
   if (isPreorder || status === "preorder") return '<span class="badge badge-preorder">⏳ Précommande</span>';
   if (status === "in_stock") return '<span class="badge badge-new">En stock</span>';
-  return '<span class="badge badge-neutral">Suivi</span>';
+  return '<span class="badge badge-oos">Non en stock</span>';
 }
 
 function renderThumb(imageUrl, game) {
@@ -252,6 +253,7 @@ async function loadProducts() {
   try {
     const params = new URLSearchParams({
       game: state.catalogGame,
+      stock: state.catalogStock,
       site: state.catalogSite,
       q: state.catalogQuery,
       limit: "120",
@@ -489,6 +491,15 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("#catalog-game-filters .chip").forEach((c) => c.classList.remove("active"));
     btn.classList.add("active");
     state.catalogGame = btn.dataset.game;
+    loadProducts();
+  });
+
+  document.getElementById("catalog-stock-filters").addEventListener("click", (e) => {
+    const btn = e.target.closest(".chip");
+    if (!btn) return;
+    document.querySelectorAll("#catalog-stock-filters .chip").forEach((c) => c.classList.remove("active"));
+    btn.classList.add("active");
+    state.catalogStock = btn.dataset.stock;
     loadProducts();
   });
 

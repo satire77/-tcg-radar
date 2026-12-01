@@ -448,6 +448,53 @@ class TestEndToEndApp(unittest.TestCase):
         code, _, _ = self._req(opener, "GET", "/api/overview")
         self.assertEqual(code, 200)
 
+        # Verify catalog stock filtering (in_stock, out_of_stock, preorder)
+        with db_scope() as db:
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            sync_scraped_products(
+                db,
+                site,
+                [
+                    ScrapedProduct(
+                        site_key="pointplus",
+                        external_id="p-in",
+                        title="Display Pokémon En Stock",
+                        url="https://pointplus.nap-retail.com/p-in",
+                        game="pokemon",
+                        stock_status="in_stock",
+                    ),
+                    ScrapedProduct(
+                        site_key="pointplus",
+                        external_id="p-out",
+                        title="Display One Piece Rupture",
+                        url="https://pointplus.nap-retail.com/p-out",
+                        game="one_piece",
+                        stock_status="out_of_stock",
+                    ),
+                    ScrapedProduct(
+                        site_key="pointplus",
+                        external_id="p-pre",
+                        title="Coffret Pokémon Précommande",
+                        url="https://pointplus.nap-retail.com/p-pre",
+                        game="pokemon",
+                        stock_status="preorder",
+                        is_preorder=True,
+                    ),
+                ],
+            )
+
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&stock=in_stock")
+        self.assertEqual(code, 200)
+        self.assertEqual([p["external_id"] for p in json.loads(body)["products"]], ["p-in"])
+
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&stock=out_of_stock")
+        self.assertEqual(code, 200)
+        self.assertEqual([p["external_id"] for p in json.loads(body)["products"]], ["p-out"])
+
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&stock=preorder")
+        self.assertEqual(code, 200)
+        self.assertEqual([p["external_id"] for p in json.loads(body)["products"]], ["p-pre"])
+
 
 if __name__ == "__main__":
     unittest.main()
