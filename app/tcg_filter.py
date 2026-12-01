@@ -81,10 +81,10 @@ _OTHER_TCG_EXCLUDE_PATTERNS = [
 # Unmistakable TCG card & accessory keywords that ALWAYS protect a real TCG item
 _STRICT_TCG_PROTECT_PATTERNS = [
     re.compile(
-        r"\b(?:booster|boosters|display|displays|etb|elite\s+trainer|coffret\s+dresseur|"
-        r"tripack|tri-?pack|duopack|duo-?pack|checklane|blister|mini[\s\-]?tin|poke[\s\-]?ball\s+tin|"
-        r"upc|ultra[\s\-]?premium|starter\s+deck|deck\s+de\s+combat|battle\s+deck|deck\b|"
-        r"tcg|jcc|card\s+game|range[\s\-]?cartes?|feuilles?\s+(?:de\s+)?classeur|protege[\s\-]?cartes?|"
+        r"\b(?:booster|boosters|display|displays|etb|elite\s+trainer|coffret\s+dresseur|kit\s+du\s+dresseur|"
+        r"pokebox|poke[\s\-]?box|tripack|tri-?pack|duopack|duo-?pack|checklane|blister|mini[\s\-]?tin|"
+        r"poke[\s\-]?ball\s+tin|upc|ultra[\s\-]?premium|starter\s+deck|deck\s+de\s+combat|battle\s+deck|deck\b|"
+        r"tcg|jcc|card\s+game|range[\s\-]?cartes?|feuilles?\s+(?:de\s+)?classeur|proteges?[\s\-]?cartes?|"
         r"sleeves?|toploader|top[\s\-]?loader|binder|portfolio|playmat|tapis\s+de\s+jeu|"
         r"acrylic|acrylique|gem\s+pack|booster\s+bundle|build\s*&\s*battle|avant[\s\-]?premiere|"
         r"prerelease|double\s+pack|pack\s+partage)\b",
@@ -94,7 +94,7 @@ _STRICT_TCG_PROTECT_PATTERNS = [
     re.compile(r"\b(?:ev|sv|me)0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)1[0-5](?:\.5)?\b", re.I),
 ]
 
-# Non-TCG products (books, mangas, magazines, plushies, toys, stationery, smoker/food items)
+# Non-TCG products (books, mangas, magazines, plushies, toys, pens, audio/high-tech, store displays)
 _NON_TCG_EXCLUDE_PATTERNS = [
     # Smoker / tobacco / vape
     re.compile(
@@ -107,7 +107,7 @@ _NON_TCG_EXCLUDE_PATTERNS = [
         r"\b(?:boisson|soda|bonbon|chewing|confiserie|chocolat|energy\s+drink|ramen|nouilles|chips|biscuit)\b",
         re.I,
     ),
-    # Books, mangas, comics, press, coloring, activity books, stickers
+    # Books, mangas, comics, press, coloring, activity books, stickers, stationery & pens
     re.compile(
         r"\b(?:manga|mangas|tome|tomes|t\.?\s*\d{1,3}\b|livre|livres|maxi[\s\-]?livre|mini[\s\-]?livre|"
         r"roman|romans|bande\s+dessinee|bd\b|magazine|revue|coloriage|coloriages|"
@@ -116,15 +116,21 @@ _NON_TCG_EXCLUDE_PATTERNS = [
         r"cahier\s+de\s+vacances|cahier\s+d['’]?activites?|jeux\s+et\s+activites|"
         r"agenda|calendrier|poster|posters|stickers?|autocollants?|album\s+panini|panini\s+manga|"
         r"glenat|kurokawa|hachette|pika\s+edition|kana\b|bibliotheque\s+(?:rose|verte)|"
-        r"edition\s+originale|integrale|coffret\s+manga)\b",
+        r"edition\s+originale|integrale|coffret\s+manga|"
+        r"stylo|stylos|frixion|pilot\b|feutre|feutres|crayon|crayons|surligneur|gomme|taille[\s\-]?crayon|"
+        r"carnet|bloc[\s\-]?notes?|papier\s+cadeau|enveloppe|papertoy|origami|maquette|a\s+creer)\b",
         re.I,
     ),
-    # Toys, plushies, figurines, board games, apparel, school supplies, homeware
+    # Toys, plushies, figurines, high-tech/audio, board games, apparel, school supplies, homeware, store PLV
     re.compile(
-        r"\b(?:peluche|peluches|figurine|figurines|statuette|banpresto|funko|pop!|"
+        r"\b(?:peluche|peluches|figurine|figurines|statuette|banpresto|funko|pop!(?!\s+series)|\bpop\b(?!\s+series)|"
         r"puzzle|puzzles|lego|mega\s+construx|mega\s+bloks|playmobil|"
         r"monopoly|uno\b|dobble|labyrinthe|cluedo|qui\s+est[\s\-]?ce|jeu\s+de\s+societe|"
         r"clip\s*['’]?n['’]?\s*go|battle\s+figure|dresseur\s+electronique|jouet|jouets|"
+        r"ecouteur|ecouteurs|tws\b|casque\s+filaire|casque\s+audio|casque\s+bluetooth|kidsafe|"
+        r"enceinte|chargeur|induction|powerbank|batterie\s+externe|cable\s+usb|coque\s+telephone|"
+        r"manette|souris\b|tapis\s+de\s+souris|clavier\b|"
+        r"plan\s+merchandising|tete\s+de\s+gondole|plv\b|kakemono|stop[\s\-]?rayon|affichette|"
         r"chaussette|chaussettes|t-?shirt|sweat|casquette|bonnet|pyjama|slip|pantoufle|"
         r"serviette|parapluie|mug|tasse|gourde|bouteille|verre|bol|assiette|lunch\s+box|boite\s+a\s+gouter|"
         r"lampe|veilleuse|reveil|montre|tirelire|coussin|plaid|couette|drap|"

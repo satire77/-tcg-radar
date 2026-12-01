@@ -388,6 +388,14 @@ select {
   border-color: var(--ink);
 }
 
+.catalog-count {
+  margin: 2px 2px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Alert & Product Rows ---------- */
 
 .item-list {

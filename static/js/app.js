@@ -250,15 +250,26 @@ async function loadAlerts() {
 
 async function loadProducts() {
   const listEl = document.getElementById("catalog-list");
+  const countEl = document.getElementById("catalog-count");
   try {
     const params = new URLSearchParams({
       game: state.catalogGame,
       stock: state.catalogStock,
       site: state.catalogSite,
       q: state.catalogQuery,
-      limit: "120",
+      limit: "250",
     });
     const data = await apiFetch(`/api/products?${params.toString()}`);
+    const total = typeof data.total === "number" ? data.total : data.products.length;
+    if (countEl) {
+      if (total === 0) {
+        countEl.textContent = "0 produit correspondant";
+      } else if (total > data.products.length) {
+        countEl.textContent = `${total} produits (${data.products.length} affichés)`;
+      } else {
+        countEl.textContent = `${total} ${total > 1 ? "produits" : "produit"}`;
+      }
+    }
     if (!data.products.length) {
       listEl.innerHTML = `
         <div class="empty-state">

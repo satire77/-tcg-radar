@@ -128,8 +128,20 @@ class TestUnitComponents(unittest.TestCase):
         self.assertIsNone(classify_tcg_product("One Piece T108 - Glénat Manga", section="recherche-one-piece"))
         self.assertIsNone(classify_tcg_product("Coffret Manga One Piece Tomes 1 à 3", section="recherche-one-piece"))
         self.assertIsNone(classify_tcg_product("Puzzle Pokémon 1000 pièces", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Stylo bille G2 One Piece bleu Pilot", section="recherche-one-piece"))
+        self.assertIsNone(classify_tcg_product("Stylo FriXion Ball bleu One Piece Pilot", section="recherche-one-piece"))
+        self.assertIsNone(classify_tcg_product("Ton papertoy à créer Evoli Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Ecouteurs TWS Pokémon Pikachu", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Casque filaire kidsafe Pokémon", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon Chargeur téléphone Pikachu à induction", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon POP Pikachu", section="recherche-pokemon"))
+        self.assertIsNone(classify_tcg_product("Plan Merchandising Pokémon – Tête de gondole Noël", section="recherche-pokemon"))
 
         # Real TCG products & accessories MUST be kept, with NO false "DE" from French "de"!
+        self.assertIsNotNone(classify_tcg_product("Kit du dresseur 2026 Pokémon", section="recherche-pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Protection acrylique pour Pokébox Pokémon Phoenix", section="recherche-pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Protèges Cartes Pokémon Générique", section="recherche-pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Pokémon Cahier range-cartes noir A4", section="recherche-pokemon"))
         c_disp = classify_tcg_product("DISPLAY ME02 MEGA INFERNO (COREEN) 30 BOOSTERS", section="nouveautes")
         self.assertIsNotNone(c_disp)
         self.assertEqual(c_disp.game, "pokemon")
@@ -536,7 +548,9 @@ class TestEndToEndApp(unittest.TestCase):
 
         code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&stock=in_stock")
         self.assertEqual(code, 200)
-        self.assertEqual([p["external_id"] for p in json.loads(body)["products"]], ["p-in"])
+        parsed = json.loads(body)
+        self.assertEqual(parsed["total"], 1)
+        self.assertEqual([p["external_id"] for p in parsed["products"]], ["p-in"])
 
         code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&stock=out_of_stock")
         self.assertEqual(code, 200)

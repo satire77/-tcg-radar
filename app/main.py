@@ -553,12 +553,15 @@ def api_products(
         params.extend([like_pat, like_pat])
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.append(limit)
+    count_row = db.fetchone(f"SELECT COUNT(*) AS c FROM products {where}", params)
+    total = int(count_row["c"]) if count_row else 0
+
     rows = db.fetchall(
         f"SELECT * FROM products {where} ORDER BY last_seen_at DESC LIMIT ?",
-        params,
+        [*params, limit],
     )
     return {
+        "total": total,
         "products": [
             {
                 "id": p["id"],
