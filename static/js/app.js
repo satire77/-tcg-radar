@@ -7,6 +7,7 @@ const state = {
   catalogGame: "all",
   catalogStock: "all",
   catalogSite: "all",
+  catalogSort: "recent",
   catalogQuery: "",
   toastTimer: null,
 };
@@ -256,6 +257,7 @@ async function loadProducts() {
       game: state.catalogGame,
       stock: state.catalogStock,
       site: state.catalogSite,
+      sort: state.catalogSort,
       q: state.catalogQuery,
       limit: "250",
     });
@@ -275,7 +277,7 @@ async function loadProducts() {
         <div class="empty-state">
           <div class="empty-icon">🃏</div>
           <h3>Aucun produit trouvé</h3>
-          <p>Ajoute tes identifiants dans l'onglet Sites puis touche « Scanner » en haut à droite.</p>
+          <p>Aucun article ne correspond aux filtres sélectionnés.</p>
         </div>
       `;
       return;
@@ -285,6 +287,12 @@ async function loadProducts() {
       .map((p) => {
         const lang = p.language ? `<span class="badge badge-neutral">${esc(p.language)}</span>` : "";
         const siteLabel = SITE_NAMES[p.site_key] || p.site_key;
+        const dateLabel =
+          state.catalogSort === "created"
+            ? `Ajouté : ${formatRelativeTime(p.first_seen_at)}`
+            : p.last_restock_at
+              ? `En stock : ${formatRelativeTime(p.last_restock_at)}`
+              : `Ajouté : ${formatRelativeTime(p.first_seen_at)}`;
         return `
           <article class="product-card">
             ${renderThumb(p.image_url, p.game)}
@@ -296,7 +304,7 @@ async function loadProducts() {
               </div>
               <h3 class="product-title">${esc(p.title)}</h3>
               <div class="product-meta">
-                <span>${esc(siteLabel)}${p.section ? ` • ${esc(p.section)}` : ""}</span>
+                <span>${esc(siteLabel)} • ${esc(dateLabel)}</span>
                 ${p.price_text ? `<span class="product-price">${esc(p.price_text)}</span>` : ""}
               </div>
               <div class="product-actions">
@@ -520,6 +528,11 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("#catalog-site-filters .chip").forEach((c) => c.classList.remove("active"));
     btn.classList.add("active");
     state.catalogSite = btn.dataset.site;
+    loadProducts();
+  });
+
+  document.getElementById("catalog-sort").addEventListener("change", (e) => {
+    state.catalogSort = e.target.value;
     loadProducts();
   });
 

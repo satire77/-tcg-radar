@@ -93,7 +93,7 @@ def sync_scraped_products(
                     item.in_restock_section,
                     now,
                     now,
-                    now if item.in_restock_section else None,
+                    now if (item.in_restock_section or item.stock_status == "in_stock") else None,
                     now,
                 ),
             )

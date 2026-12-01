@@ -560,6 +560,15 @@ class TestEndToEndApp(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual([p["external_id"] for p in json.loads(body)["products"]], ["p-pre"])
 
+        # Verify sorting by created date and restock date
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&sort=restock")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["products"][0]["external_id"], "p-in")
+
+        code, body, _ = self._req(opener, "GET", "/api/products?site=pointplus&sort=created")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["total"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

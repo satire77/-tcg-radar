@@ -111,7 +111,14 @@
         <button class="chip" data-site="pointplus" type="button">Point Plus</button>
       </div>
 
-      <div id="catalog-count" class="catalog-count">Chargement...</div>
+      <div class="catalog-toolbar">
+        <div id="catalog-count" class="catalog-count">Chargement...</div>
+        <select id="catalog-sort" class="catalog-sort" aria-label="Trier par">
+          <option value="recent">Tri : Récent / Stock</option>
+          <option value="created">Tri : Date création</option>
+          <option value="restock">Tri : Ajout en stock</option>
+        </select>
+      </div>
 
       <div id="catalog-list" class="item-list"></div>
     </section>

@@ -524,6 +524,7 @@ def api_products(
     game: str = Query(default="all"),
     site: str = Query(default="all"),
     stock: str = Query(default="all"),
+    sort: str = Query(default="recent"),
     q: str = Query(default=""),
     limit: int = Query(default=120, ge=1, le=300),
     db: DB = Depends(get_db),
@@ -556,8 +557,15 @@ def api_products(
     count_row = db.fetchone(f"SELECT COUNT(*) AS c FROM products {where}", params)
     total = int(count_row["c"]) if count_row else 0
 
+    if sort == "created":
+        order_by = "first_seen_at DESC, id DESC"
+    elif sort == "restock":
+        order_by = "CASE WHEN last_restock_at IS NULL THEN 1 ELSE 0 END ASC, last_restock_at DESC, first_seen_at DESC, id DESC"
+    else:
+        order_by = "COALESCE(last_restock_at, first_seen_at) DESC, first_seen_at DESC, id DESC"
+
     rows = db.fetchall(
-        f"SELECT * FROM products {where} ORDER BY last_seen_at DESC LIMIT ?",
+        f"SELECT * FROM products {where} ORDER BY {order_by} LIMIT ?",
         [*params, limit],
     )
     return {
@@ -578,10 +586,11 @@ def api_products(
                 "stock_status": p["stock_status"],
                 "is_preorder": bool(p.get("is_preorder")),
                 "first_seen_at": normalize_iso(p.get("first_seen_at")),
+                "last_restock_at": normalize_iso(p.get("last_restock_at")),
                 "last_seen_at": normalize_iso(p.get("last_seen_at")),
             }
             for p in rows
-        ]
+        ],
     }
 
 
