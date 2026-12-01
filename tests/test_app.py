@@ -372,9 +372,12 @@ class TestEndToEndApp(unittest.TestCase):
         # Cron auth check
         code, _, _ = self._req(opener, "GET", "/api/cron/scan?token=wrong")
         self.assertEqual(code, 401)
-        code, body, _ = self._req(opener, "GET", "/api/cron/scan?token=e2e-cron-token-xyz&force=1")
+        code, body, _ = self._req(opener, "GET", "/api/cron/scan?token=e2e-cron-token-xyz&force=1&wait=1")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["status"], "completed")
+        code, body, _ = self._req(opener, "GET", "/api/cron/scan?token=e2e-cron-token-xyz&force=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["status"], "started")
 
         # First-time setup
         code, body, _ = self._req(opener, "POST", "/api/auth/setup", {"username": "boss", "password": "MyPassword123"})

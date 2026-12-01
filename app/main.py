@@ -365,17 +365,34 @@ async def cron_scan(
     request: Request,
     token: Optional[str] = Query(default=None),
     force: bool = Query(default=False),
+    wait: bool = Query(default=False),
     db: DB = Depends(get_db),
 ):
     provided = (token or request.headers.get("X-Cron-Token") or "").strip()
-    cfg = db.fetchone("SELECT cron_token_fallback FROM app_config WHERE id = 1")
+    cfg = db.fetchone("SELECT cron_token_fallback, scan_start_hour, scan_end_hour FROM app_config WHERE id = 1")
     expected = _active_cron_token(cfg)
     if not expected or not constant_time_equals(provided, expected):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token cron invalide.",
         )
-    return await run_scan(trigger="cron", force=force)
+
+    if wait:
+        return await run_scan(trigger="cron", force=force)
+
+    start_h = int(cfg["scan_start_hour"]) if cfg else get_settings().scan_start_hour
+    end_h = int(cfg["scan_end_hour"]) if cfg else get_settings().scan_end_hour
+    active, local_now = is_within_active_hours(start_h, end_h)
+    if not force and not active:
+        return {
+            "status": "skipped",
+            "reason": "outside_active_hours",
+            "paris_time": local_now.strftime("%H:%M"),
+            "window": f"{start_h:02d}h-{end_h:02d}h",
+        }
+
+    asyncio.create_task(run_scan(trigger="cron", force=force))
+    return {"status": "started", "message": "Scan lancé en arrière-plan."}
 
 
 # ---------------- Authenticated Dashboard API ----------------
