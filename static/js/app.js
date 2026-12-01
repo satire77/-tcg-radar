@@ -344,8 +344,8 @@ async function loadSites() {
             </div>
 
             <div class="field">
-              <label>Email de connexion</label>
-              <input type="email" class="input site-username" value="${esc(s.username)}" placeholder="ton-email@boutique.fr" autocomplete="off" />
+              <label>Identifiant / Email de connexion</label>
+              <input type="text" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" class="input site-username" value="${esc(s.username)}" placeholder="ton-email@boutique.fr" autocomplete="off" />
             </div>
 
             <div class="field">

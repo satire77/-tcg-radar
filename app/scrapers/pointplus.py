@@ -23,11 +23,11 @@ from app.tcg_filter import classify_tcg_product, normalize_text
 logger = logging.getLogger(__name__)
 
 POINTPLUS_BASE = "https://pointplus.nap-retail.com"
-POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/index.php/customer/account/login/"
+POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/customer/account/login/"
 
 POINTPLUS_DEFAULT_SEARCHES = [
-    ("recherche-one-piece", "/index.php/catalogsearch/result/?q=one+piece", "one_piece"),
-    ("recherche-pokemon", "/index.php/catalogsearch/result/?q=pokemon", "pokemon"),
+    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", "one_piece"),
+    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", "pokemon"),
 ]
 
 _CATEGORY_INCLUDE_KEYWORDS = (
@@ -317,18 +317,28 @@ class PointPlusScraper:
             },
         )
 
+        if resp_post.status_code >= 400:
+            raise AuthError(f"Point Plus a refusé la requête (HTTP {resp_post.status_code}).")
+
         final_url = resp_post.url.lower()
         body = resp_post.text
         body_norm = normalize_text(body)
 
+        root_post = parse_html(body)
+        err_node = root_post.find(predicate=lambda n: n.has_class("error-msg"))
+        magento_err = clean_text(err_node.text(" ")) if err_node else ""
+
+        login_required_hdr = resp_post.headers.get("login-required", "").lower() == "true"
         still_on_login = "/customer/account/login" in final_url
         has_error = (
-            'class="error-msg"' in body.lower()
+            bool(magento_err)
             or "identifiant ou mot de passe" in body_norm
             or "invalid login" in body_norm
             or "adresse email ou mot de passe" in body_norm
         )
-        if still_on_login or has_error:
+        if still_on_login or login_required_hdr or has_error:
+            if magento_err:
+                raise AuthError(f"Point Plus : {magento_err}")
             raise AuthError("Échec de connexion à Point Plus : vérifie ton email et ton mot de passe.")
 
         return body
