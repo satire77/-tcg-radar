@@ -297,6 +297,18 @@ class TestUnitComponents(unittest.TestCase):
         self.assertEqual(len(subs), 2)
         self.assertTrue(all(name.startswith("precommandes:") for name, _, _ in subs))
 
+        from app.scrapers.pointplus import verify_pointplus_product_page_stock
+
+        combo_oos_html = """
+        <div class="product-essential">
+          <div>Vente ferme 0,00 € HT</div>
+          <div>Prix configuré: 0,00 €</div>
+          <div>EN RUPTURE DE STOCK</div>
+          <div>Recevoir une alerte lorsque ce produit sera à nouveau disponible</div>
+        </div>
+        """
+        self.assertEqual(verify_pointplus_product_page_stock(combo_oos_html), "out_of_stock")
+
     def test_active_hours_paris(self):
         tz = ZoneInfo("Europe/Paris")
         self.assertTrue(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 7, 0, tzinfo=tz))[0])

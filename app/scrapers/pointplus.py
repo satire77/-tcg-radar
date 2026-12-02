@@ -75,6 +75,9 @@ _OUT_OF_STOCK_HINTS = (
     "indisponible",
     "out of stock",
     "non disponible",
+    "recevoir une alerte",
+    "alerte stock",
+    "etre averti",
 )
 
 _PREORDER_HINTS = (
@@ -212,6 +215,40 @@ def _detect_magento_stock(item: Node, title: str, section_name: str) -> tuple[st
         return ("in_stock", False)
 
     return ("unknown", False)
+
+
+_VERIFY_DETAIL_KEYWORDS = ("combo", "pack", "lot", "assortiment", "par magasin", "bundle")
+
+
+def verify_pointplus_product_page_stock(html: str) -> Optional[str]:
+    """Verify real stock status on a Point Plus product detail page (essential for Combo/Bundle items)."""
+    root = parse_html(html)
+    main = root.find(predicate=lambda n: n.has_class("product-essential") or n.has_class("product-view") or n.has_class("col-main")) or root
+    text_norm = normalize_text(main.text(" "))
+
+    if (
+        main.find(predicate=lambda n: n.has_class("out-of-stock"))
+        or "en rupture de stock" in text_norm
+        or "rupture de stock" in text_norm
+        or "recevoir une alerte lorsque ce produit" in text_norm
+        or re.search(r"prix\s+configure\s*:\s*0[.,]00\s*€", text_norm)
+        or "0,00 € ht" in text_norm
+    ):
+        return "out_of_stock"
+
+    if any(h in text_norm for h in _OUT_OF_STOCK_HINTS):
+        return "out_of_stock"
+
+    if any(h in text_norm for h in _PREORDER_HINTS):
+        return "preorder"
+
+    if (
+        main.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
+        or "ajouter au panier" in text_norm
+    ):
+        return "in_stock"
+
+    return None
 
 
 def discover_preorder_sublinks(html: str) -> list[tuple[str, str, Optional[str]]]:
@@ -485,5 +522,34 @@ class PointPlusScraper:
                     except Exception as exc:
                         logger.warning("Point Plus page error on %s: %s", url, exc)
                         break
+
+            # Verify real stock on product detail pages for Combo/Pack/Bundle or unknown-stock items
+            # (Magento 1 grids can show bundle items as in-stock even when child products are out of stock)
+            verified_count = 0
+            for item in merged.values():
+                if verified_count >= 15:
+                    break
+                title_norm = normalize_text(item.title)
+                needs_verify = item.stock_status == "unknown" or (
+                    item.stock_status == "in_stock"
+                    and any(kw in title_norm for kw in _VERIFY_DETAIL_KEYWORDS)
+                )
+                if not needs_verify or not item.url:
+                    continue
+                verified_count += 1
+                try:
+                    detail_resp = await client.get(item.url)
+                    if detail_resp.status_code == 200 and "/customer/account/login" not in detail_resp.url.lower():
+                        real_status = verify_pointplus_product_page_stock(detail_resp.text)
+                        if real_status == "out_of_stock":
+                            item.stock_status = "out_of_stock"
+                        elif real_status == "preorder":
+                            item.stock_status = "preorder"
+                            item.is_preorder = True
+                        elif real_status == "in_stock" and item.stock_status == "unknown":
+                            item.stock_status = "in_stock"
+                    await asyncio.sleep(0.2)
+                except Exception as exc:
+                    logger.warning("Point Plus detail verify error on %s: %s", item.url, exc)
 
         return list(merged.values())
