@@ -504,6 +504,9 @@ class TestEndToEndApp(unittest.TestCase):
         code, body, _ = self._req(opener, "GET", "/api/cron/scan?token=e2e-cron-token-xyz&force=1")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["status"], "started")
+        code, body, _ = self._req(opener, "HEAD", "/api/cron/scan?token=e2e-cron-token-xyz&force=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(body, "")
 
         # First-time setup
         code, body, _ = self._req(opener, "POST", "/api/auth/setup", {"username": "boss", "password": "MyPassword123"})

@@ -360,7 +360,7 @@ def auth_logout(response: Response):
 # ---------------- Cron Endpoint (cron-job.org) ----------------
 
 
-@app.api_route("/api/cron/scan", methods=["GET", "POST"])
+@app.api_route("/api/cron/scan", methods=["GET", "POST", "HEAD"])
 async def cron_scan(
     request: Request,
     token: Optional[str] = Query(default=None),
@@ -369,7 +369,9 @@ async def cron_scan(
     db: DB = Depends(get_db),
 ):
     provided = (token or request.headers.get("X-Cron-Token") or "").strip()
-    cfg = db.fetchone("SELECT cron_token_fallback, scan_start_hour, scan_end_hour FROM app_config WHERE id = 1")
+    cfg = db.fetchone(
+        "SELECT cron_token_fallback, scan_start_hour, scan_end_hour, scan_interval_minutes FROM app_config WHERE id = 1"
+    )
     expected = _active_cron_token(cfg)
     if not expected or not constant_time_equals(provided, expected):
         raise HTTPException(
@@ -377,13 +379,18 @@ async def cron_scan(
             detail="Token cron invalide.",
         )
 
-    if wait:
+    is_head = request.method.upper() == "HEAD"
+
+    if wait and not is_head:
         return await run_scan(trigger="cron", force=force)
 
     start_h = int(cfg["scan_start_hour"]) if cfg else get_settings().scan_start_hour
     end_h = int(cfg["scan_end_hour"]) if cfg else get_settings().scan_end_hour
+    interval_min = int(cfg["scan_interval_minutes"]) if cfg else get_settings().scan_interval_minutes
     active, local_now = is_within_active_hours(start_h, end_h)
     if not force and not active:
+        if is_head:
+            return Response(status_code=status.HTTP_200_OK)
         return {
             "status": "skipped",
             "reason": "outside_active_hours",
@@ -391,7 +398,27 @@ async def cron_scan(
             "window": f"{start_h:02d}h-{end_h:02d}h",
         }
 
+    # Respect configured scan_interval_minutes even if cron-job.org pings every 10 min to keep Render Free awake
+    if not force:
+        last_run = db.fetchone(
+            "SELECT started_at FROM scan_runs WHERE trigger IN ('cron', 'scheduler') AND status IN ('completed', 'running') ORDER BY started_at DESC LIMIT 1"
+        )
+        if last_run and last_run.get("started_at"):
+            try:
+                started_dt = datetime.fromisoformat(normalize_iso(last_run["started_at"]))
+                if started_dt.tzinfo is None:
+                    started_dt = started_dt.replace(tzinfo=timezone.utc)
+                elapsed = (datetime.now(timezone.utc) - started_dt).total_seconds()
+                if elapsed < max(5, interval_min - 1) * 60:
+                    if is_head:
+                        return Response(status_code=status.HTTP_200_OK)
+                    return {"status": "ok", "reason": "interval_not_elapsed"}
+            except Exception:
+                pass
+
     asyncio.create_task(run_scan(trigger="cron", force=force))
+    if is_head:
+        return Response(status_code=status.HTTP_200_OK)
     return {"status": "started", "message": "Scan lancé en arrière-plan."}
 
 
