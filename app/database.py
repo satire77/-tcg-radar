@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS products (
     is_preorder INTEGER NOT NULL DEFAULT 0,
     in_restock_section INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    missed_scans INTEGER NOT NULL DEFAULT 0,
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     last_restock_at TEXT,
@@ -160,6 +161,7 @@ CREATE TABLE IF NOT EXISTS products (
     is_preorder BOOLEAN NOT NULL DEFAULT FALSE,
     in_restock_section BOOLEAN NOT NULL DEFAULT FALSE,
     hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    missed_scans INTEGER NOT NULL DEFAULT 0,
     first_seen_at TIMESTAMPTZ NOT NULL,
     last_seen_at TIMESTAMPTZ NOT NULL,
     last_restock_at TIMESTAMPTZ,
@@ -313,13 +315,24 @@ def init_db() -> None:
         for stmt in [s.strip() for s in schema.split(";") if s.strip()]:
             db.execute(stmt)
 
-        # Safe migration for existing databases created before 'hidden' column existed
+        # Safe migrations for existing databases (avoid unnecessary ALTER TABLE locks on Postgres)
         if db.is_postgres:
-            db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE")
+            pg_cols = {
+                c["column_name"]
+                for c in db.fetchall(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = 'products'"
+                )
+            }
+            if "hidden" not in pg_cols:
+                db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE")
+            if "missed_scans" not in pg_cols:
+                db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS missed_scans INTEGER NOT NULL DEFAULT 0")
         else:
-            cols = [c["name"] for c in db.fetchall("PRAGMA table_info(products)")]
+            cols = {c["name"] for c in db.fetchall("PRAGMA table_info(products)")}
             if "hidden" not in cols:
                 db.execute("ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            if "missed_scans" not in cols:
+                db.execute("ALTER TABLE products ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0")
 
         cfg = db.fetchone("SELECT * FROM app_config WHERE id = 1")
         if cfg is None:
@@ -406,8 +419,8 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
             section_game_hint=hint,
         )
         if res is None:
-            db.execute("DELETE FROM alert_events WHERE product_id = ?", (row["id"],))
             if not bool(row.get("hidden")):
+                db.execute("DELETE FROM alert_events WHERE product_id = ?", (row["id"],))
                 db.execute("UPDATE products SET hidden = ? WHERE id = ?", (True, row["id"]))
                 removed += 1
         elif not bool(row.get("hidden")) and (

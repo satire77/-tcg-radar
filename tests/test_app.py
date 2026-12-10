@@ -309,6 +309,49 @@ class TestUnitComponents(unittest.TestCase):
         """
         self.assertEqual(verify_pointplus_product_page_stock(combo_oos_html), "out_of_stock")
 
+        # An in-stock Pack must NOT be marked out_of_stock because of an OOS related product inside .col-main
+        pack_in_stock_with_related_oos = """
+        <div class="col-main">
+          <div class="product-view">
+            <div class="product-essential">
+              <h1>Pack 2 Boosters Evoli 30e Anniversaire Pokémon</h1>
+              <div class="price-box">8,66 € HT</div>
+              <button class="button btn-cart">Ajouter au panier</button>
+            </div>
+            <div class="box-collateral box-up-sell">
+              <h3>Produits similaires</h3>
+              <p class="availability out-of-stock">EN RUPTURE DE STOCK</p>
+              <a href="#">Recevoir une alerte lorsque ce produit sera à nouveau disponible</a>
+            </div>
+          </div>
+        </div>
+        """
+        self.assertEqual(verify_pointplus_product_page_stock(pack_in_stock_with_related_oos), "in_stock")
+
+        # High-priority Pokémon/One Piece/TCG nav categories must win over generic Nouveautés / Cartes postales
+        crowded_nav_html = """
+        <nav class="nav-primary">
+          <a href="/tabac/nouveautes.html">Nouveautés Tabac</a>
+          <a href="/vape/nouveautes.html">Nouveautés Vape</a>
+          <a href="/papeterie/cartes-postales.html">Cartes postales</a>
+          <a href="/services/cartes-cadeaux.html">Cartes cadeaux</a>
+          <a href="/divers/nouveautes-1.html">Nouveautés 1</a>
+          <a href="/divers/nouveautes-2.html">Nouveautés 2</a>
+          <a href="/divers/nouveautes-3.html">Nouveautés 3</a>
+          <a href="/divers/nouveautes-4.html">Nouveautés 4</a>
+          <a href="/divers/nouveautes-5.html">Nouveautés 5</a>
+          <a href="/divers/nouveautes-6.html">Nouveautés 6</a>
+          <a href="/loisirs/pokemon-tcg.html">Pokémon</a>
+          <a href="/loisirs/one-piece-card-game.html">One Piece</a>
+        </nav>
+        """
+        prioritized_cats = discover_pointplus_categories(crowded_nav_html)
+        cat_urls = [u for _, u, _ in prioritized_cats]
+        self.assertIn("https://pointplus.nap-retail.com/loisirs/pokemon-tcg.html", cat_urls[:2])
+        self.assertIn("https://pointplus.nap-retail.com/loisirs/one-piece-card-game.html", cat_urls[:2])
+        self.assertNotIn("https://pointplus.nap-retail.com/papeterie/cartes-postales.html", cat_urls)
+        self.assertNotIn("https://pointplus.nap-retail.com/tabac/nouveautes.html", cat_urls)
+
     def test_active_hours_paris(self):
         tz = ZoneInfo("Europe/Paris")
         self.assertTrue(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 7, 0, tzinfo=tz))[0])
@@ -674,6 +717,119 @@ class TestEndToEndApp(unittest.TestCase):
                 ],
             )
             self.assertEqual(len(res_after_hide.created_alerts), 0)
+
+    def test_disappeared_product_restock_and_preorder_to_instock(self):
+        from datetime import timedelta, timezone
+
+        with db_scope() as db:
+            # Reset pointplus cleanly for an isolated disappearance + restock lifecycle test
+            db.execute("DELETE FROM alert_events WHERE site_key = 'pointplus'")
+            db.execute("DELETE FROM products WHERE site_key = 'pointplus'")
+            db.execute(
+                "UPDATE site_accounts SET baseline_completed = ?, last_products_count = 0 WHERE site_key = 'pointplus'",
+                (False,),
+            )
+
+            evoli = ScrapedProduct(
+                site_key="pointplus",
+                external_id="119879",
+                title="Pack 2 Boosters Evoli 30e Anniversaire Pokémon",
+                url="https://pointplus.nap-retail.com/119879",
+                game="pokemon",
+                stock_status="in_stock",
+            )
+            portfolio = ScrapedProduct(
+                site_key="pointplus",
+                external_id="119912",
+                title="Coffret Classeur Portfolio 30e Anniversaire Pokémon",
+                url="https://pointplus.nap-retail.com/119912",
+                game="pokemon",
+                stock_status="preorder",
+                is_preorder=True,
+            )
+            stable_a = ScrapedProduct(
+                site_key="pointplus",
+                external_id="200001",
+                title="Booster Pokémon Stable A",
+                url="https://pointplus.nap-retail.com/200001",
+                game="pokemon",
+                stock_status="in_stock",
+            )
+            stable_b = ScrapedProduct(
+                site_key="pointplus",
+                external_id="200002",
+                title="Booster One Piece OP-16 Stable B",
+                url="https://pointplus.nap-retail.com/200002",
+                game="one_piece",
+                stock_status="in_stock",
+            )
+
+            # Baseline scan with all 4 products
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_base = sync_scraped_products(db, site, [evoli, portfolio, stable_a, stable_b])
+            self.assertTrue(r_base.is_baseline_run)
+
+            # Partial/degraded scan (only 1 of 4 returned) must NOT mark missing products OOS
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            sync_scraped_products(db, site, [stable_a])
+            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "in_stock")
+            self.assertEqual(row_evoli["missed_scans"], 0)
+
+            # Healthy scan #1 without evoli -> missed_scans=1, still in_stock, no alert yet
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_miss1 = sync_scraped_products(db, site, [portfolio, stable_a, stable_b])
+            self.assertEqual(len(r_miss1.created_alerts), 0)
+            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "in_stock")
+            self.assertEqual(row_evoli["missed_scans"], 1)
+
+            # Healthy scan #2 without evoli -> transitions to out_of_stock + OUT_OF_STOCK alert (recently seen)
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_miss2 = sync_scraped_products(db, site, [portfolio, stable_a, stable_b])
+            self.assertEqual(len(r_miss2.created_alerts), 1)
+            self.assertEqual(r_miss2.created_alerts[0]["event_type"], "OUT_OF_STOCK")
+            self.assertEqual(r_miss2.created_alerts[0]["title"], evoli.title)
+            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "out_of_stock")
+
+            # Scan #3: evoli reappears in stock AND portfolio moves from preorder -> in_stock!
+            portfolio_in_stock = ScrapedProduct(
+                site_key="pointplus",
+                external_id="119912",
+                title="Coffret Classeur Portfolio 30e Anniversaire Pokémon",
+                url="https://pointplus.nap-retail.com/119912",
+                game="pokemon",
+                stock_status="in_stock",
+                is_preorder=False,
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_back = sync_scraped_products(db, site, [evoli, portfolio_in_stock, stable_a, stable_b])
+            alert_map = {a["title"]: a["event_type"] for a in r_back.created_alerts}
+            self.assertEqual(alert_map.get(evoli.title), "RESTOCK")
+            self.assertEqual(alert_map.get(portfolio.title), "RESTOCK")
+            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "in_stock")
+            self.assertEqual(row_evoli["missed_scans"], 0)
+
+            # Stale disappearance (>6h old last_seen_at) transitions silently without spamming OUT_OF_STOCK
+            old_ts = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+            db.execute("UPDATE products SET last_seen_at = ? WHERE external_id = '119879'", (old_ts,))
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_stale_miss = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
+            self.assertEqual(len(r_stale_miss.created_alerts), 0)
+            row_evoli = db.fetchone("SELECT stock_status FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "out_of_stock")
+
+            # Clean up so shared TestEndToEndApp DB remains untouched for other tests
+            db.execute("DELETE FROM alert_events WHERE site_key = 'pointplus'")
+            db.execute("DELETE FROM products WHERE site_key = 'pointplus'")
+            db.execute(
+                "UPDATE site_accounts SET baseline_completed = ?, last_products_count = 0 WHERE site_key = 'pointplus'",
+                (False,),
+            )
 
 
 if __name__ == "__main__":

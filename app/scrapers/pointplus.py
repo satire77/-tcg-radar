@@ -25,27 +25,34 @@ logger = logging.getLogger(__name__)
 POINTPLUS_BASE = "https://pointplus.nap-retail.com"
 POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/customer/account/login/"
 
-POINTPLUS_DEFAULT_SEARCHES = [
-    ("precommandes", "/conseils-et-actus/precommandes.html", None),
-    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", None),
-    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", None),
+POINTPLUS_DEFAULT_SEARCHES: list[tuple[str, str, Optional[str], int]] = [
+    ("precommandes", "/conseils-et-actus/precommandes.html", None, 4),
+    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", None, 6),
+    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", None, 12),
+    ("recherche-pokemon-booster", "/catalogsearch/result/?q=pokemon+booster", "pokemon", 5),
+    ("recherche-pokemon-coffret", "/catalogsearch/result/?q=pokemon+coffret", "pokemon", 5),
+    ("recherche-pokemon-tin", "/catalogsearch/result/?q=pokemon+tin", "pokemon", 4),
+    ("recherche-pokemon-portfolio", "/catalogsearch/result/?q=pokemon+portfolio", "pokemon", 4),
 ]
 
-_CATEGORY_INCLUDE_KEYWORDS = (
+_CATEGORY_HIGH_PRIORITY_KEYWORDS = (
     "pokemon",
     "one piece",
     "one-piece",
     "tcg",
-    "cartes",
     "card game",
     "trading card",
     "jeux de cartes",
     "bandai",
-    "nouveaut",
     "precommand",
     "pre-command",
     "preco",
     "a-paraitre",
+)
+
+_CATEGORY_INCLUDE_KEYWORDS = _CATEGORY_HIGH_PRIORITY_KEYWORDS + (
+    "cartes",
+    "nouveaut",
 )
 
 _CATEGORY_EXCLUDE_FRAGMENTS = (
@@ -66,6 +73,22 @@ _CATEGORY_EXCLUDE_FRAGMENTS = (
     "coloriage",
     "peluche",
     "puzzle",
+    "carte-postale",
+    "cartes-postales",
+    "carte-sim",
+    "cartes-sim",
+    "carte-cadeau",
+    "cartes-cadeaux",
+    "carte-telephon",
+    "cartes-telephon",
+    "tabac",
+    "vape",
+    "e-cigarette",
+    "confiserie",
+    "boisson",
+    "fumeur",
+    "briquet",
+    "telephonie",
 )
 
 _OUT_OF_STOCK_HINTS = (
@@ -119,7 +142,7 @@ def extract_pointplus_login_payload(html: str, username: str, password: str) -> 
 def discover_pointplus_categories(html: str) -> list[tuple[str, str, Optional[str]]]:
     """Automatically discover TCG, Pokémon, One Piece, and new/preorder categories in Magento nav."""
     root = parse_html(html)
-    discovered: list[tuple[str, str, Optional[str]]] = []
+    prioritized: list[tuple[int, tuple[str, str, Optional[str]]]] = []
     seen_urls: set[str] = set()
 
     nav_containers = root.find_all(
@@ -151,6 +174,8 @@ def discover_pointplus_categories(html: str) -> list[tuple[str, str, Optional[st
         text_norm = normalize_text(a.text(" "))
         url_norm = normalize_text(parsed.path)
         combined = f"{text_norm} {url_norm}"
+        if any(bad in combined for bad in ("carte postale", "cartes postales", "carte cadeau", "cartes cadeaux", "carte sim", "cartes sim", "telephon")):
+            continue
         if not any(kw in combined for kw in _CATEGORY_INCLUDE_KEYWORDS):
             continue
 
@@ -161,12 +186,12 @@ def discover_pointplus_categories(html: str) -> list[tuple[str, str, Optional[st
         elif "pokemon" in combined:
             game_hint = "pokemon"
 
+        priority = 0 if any(kw in combined for kw in _CATEGORY_HIGH_PRIORITY_KEYWORDS) else 1
         label = clean_text(a.text(" ")) or parsed.path.strip("/").split("/")[-1]
-        discovered.append((f"cat:{label[:40]}", full_url, game_hint))
-        if len(discovered) >= 6:
-            break
+        prioritized.append((priority, (f"cat:{label[:40]}", full_url, game_hint)))
 
-    return discovered
+    prioritized.sort(key=lambda pair: pair[0])
+    return [entry for _, entry in prioritized[:10]]
 
 
 def _extract_magento_external_id(item: Node, url: str, title: str) -> str:
@@ -223,7 +248,14 @@ _VERIFY_DETAIL_KEYWORDS = ("combo", "pack", "lot", "assortiment", "par magasin",
 def verify_pointplus_product_page_stock(html: str) -> Optional[str]:
     """Verify real stock status on a Point Plus product detail page (essential for Combo/Bundle items)."""
     root = parse_html(html)
-    main = root.find(predicate=lambda n: n.has_class("product-essential") or n.has_class("product-view") or n.has_class("col-main")) or root
+    # Match innermost product block first so related/upsell OOS items in .col-main never pollute this product
+    main = (
+        root.find(predicate=lambda n: n.has_class("product-essential"))
+        or root.find(predicate=lambda n: n.has_class("product-shop"))
+        or root.find(predicate=lambda n: n.has_class("product-view"))
+        or root.find(predicate=lambda n: n.has_class("col-main"))
+        or root
+    )
     text_norm = normalize_text(main.text(" "))
 
     if (
@@ -236,17 +268,20 @@ def verify_pointplus_product_page_stock(html: str) -> Optional[str]:
     ):
         return "out_of_stock"
 
+    has_cart_btn = bool(
+        main.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
+        or "ajouter au panier" in text_norm
+    )
+    if has_cart_btn:
+        if any(h in text_norm for h in _PREORDER_HINTS):
+            return "preorder"
+        return "in_stock"
+
     if any(h in text_norm for h in _OUT_OF_STOCK_HINTS):
         return "out_of_stock"
 
     if any(h in text_norm for h in _PREORDER_HINTS):
         return "preorder"
-
-    if (
-        main.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
-        or "ajouter au panier" in text_norm
-    ):
-        return "in_stock"
 
     return None
 
@@ -459,23 +494,23 @@ class PointPlusScraper:
             except Exception:
                 pass
 
-            targets: list[tuple[str, str, Optional[str]]] = [
-                (name, abs_url(POINTPLUS_BASE, path), hint)
-                for name, path, hint in POINTPLUS_DEFAULT_SEARCHES
+            targets: list[tuple[str, str, Optional[str], int]] = [
+                (name, abs_url(POINTPLUS_BASE, path), hint, max_pages)
+                for name, path, hint, max_pages in POINTPLUS_DEFAULT_SEARCHES
             ]
-            seen_targets = {u for _, u, _ in targets}
+            seen_targets = {u for _, u, _, _ in targets}
             for name, url, hint in discover_pointplus_categories(nav_html):
                 if url not in seen_targets:
                     seen_targets.add(url)
-                    targets.append((name, url, hint))
+                    targets.append((name, url, hint, 6))
 
             idx = 0
             while idx < len(targets):
-                section_name, start_url, game_hint = targets[idx]
+                section_name, start_url, game_hint, max_pages = targets[idx]
                 idx += 1
                 url: Optional[str] = start_url
                 visited: set[str] = set()
-                for page_num in range(1, 5):
+                for page_num in range(1, max_pages + 1):
                     if not url or url in visited:
                         break
                     visited.add(url)
@@ -491,7 +526,7 @@ class PointPlusScraper:
                             for sub_name, sub_url, sub_hint in discover_preorder_sublinks(resp.text):
                                 if sub_url not in seen_targets:
                                     seen_targets.add(sub_url)
-                                    targets.append((sub_name, sub_url, sub_hint))
+                                    targets.append((sub_name, sub_url, sub_hint, 4))
 
                         items, next_url = parse_pointplus_catalog_html(
                             resp.text,
@@ -515,8 +550,8 @@ class PointPlusScraper:
                                 if not cur.image_url and item.image_url:
                                     cur.image_url = item.image_url
                         url = next_url
-                        if page_num < 4 and url:
-                            await asyncio.sleep(0.25)
+                        if page_num < max_pages and url:
+                            await asyncio.sleep(0.2)
                     except AuthError:
                         raise
                     except Exception as exc:
@@ -527,7 +562,7 @@ class PointPlusScraper:
             # (Magento 1 grids can show bundle items as in-stock even when child products are out of stock)
             verified_count = 0
             for item in merged.values():
-                if verified_count >= 15:
+                if verified_count >= 25:
                     break
                 title_norm = normalize_text(item.title)
                 needs_verify = item.stock_status == "unknown" or (

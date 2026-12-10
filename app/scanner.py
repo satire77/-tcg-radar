@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from app.config import get_settings
-from app.database import DB, db_scope, utcnow_iso
+from app.database import DB, db_scope, normalize_iso, utcnow_iso
 from app.scrapers.base import AuthError, ScrapedProduct
 from app.scrapers.distriwiz import DistriwizScraper
 from app.scrapers.pointplus import PointPlusScraper
@@ -18,6 +18,8 @@ from app.telegram_notifier import format_alert_message, send_telegram_message
 logger = logging.getLogger(__name__)
 
 _SCAN_LOCK = asyncio.Lock()
+_MISSED_SCANS_FOR_OOS = 2
+_RECENT_DISAPPEARANCE_HOURS = 6.0
 
 
 def get_scraper(site_key: str):
@@ -44,6 +46,20 @@ def is_within_active_hours(
     return active, local_now
 
 
+def _is_recently_seen(last_seen_raw: Any, max_age_hours: float = _RECENT_DISAPPEARANCE_HOURS) -> bool:
+    iso = normalize_iso(last_seen_raw)
+    if not iso:
+        return False
+    try:
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        age_seconds = (datetime.now(timezone.utc) - dt).total_seconds()
+        return 0 <= age_seconds <= max_age_hours * 3600
+    except Exception:
+        return False
+
+
 @dataclass
 class SiteDiffResult:
     products_scanned: int
@@ -56,7 +72,7 @@ def sync_scraped_products(
     site: dict[str, Any],
     scraped_items: list[ScrapedProduct],
 ) -> SiteDiffResult:
-    """Compare scraped products against DB state and create NEW / RESTOCK / PREORDER alerts."""
+    """Compare scraped products against DB state and create NEW / RESTOCK / PREORDER / OUT_OF_STOCK alerts."""
     now = utcnow_iso()
     site_key = site["site_key"]
     existing_rows = db.fetchall("SELECT * FROM products WHERE site_key = ?", (site_key,))
@@ -64,8 +80,10 @@ def sync_scraped_products(
 
     is_baseline_run = not bool(site["baseline_completed"])
     alerts: list[dict[str, Any]] = []
+    seen_ext_ids: set[str] = set()
 
     for item in scraped_items:
+        seen_ext_ids.add(item.external_id)
         existing = by_ext_id.get(item.external_id)
         if existing is None:
             product_id = db.execute_returning_id(
@@ -73,8 +91,8 @@ def sync_scraped_products(
                 INSERT INTO products (
                     site_key, external_id, game, language, title, brand, section,
                     url, image_url, price_text, stock_status, is_preorder,
-                    in_restock_section, first_seen_at, last_seen_at, last_restock_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    in_restock_section, missed_scans, first_seen_at, last_seen_at, last_restock_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """,
                 (
@@ -91,6 +109,7 @@ def sync_scraped_products(
                     item.stock_status,
                     item.is_preorder,
                     item.in_restock_section,
+                    0,
                     now,
                     now,
                     now if (item.in_restock_section or item.stock_status == "in_stock") else None,
@@ -103,6 +122,7 @@ def sync_scraped_products(
                 "stock_status": item.stock_status,
                 "is_preorder": item.is_preorder,
                 "in_restock_section": item.in_restock_section,
+                "missed_scans": 0,
             }
 
             if not is_baseline_run:
@@ -168,10 +188,13 @@ def sync_scraped_products(
             new_image = item.image_url or existing.get("image_url")
             new_price = item.price_text or existing.get("price_text")
             new_stock = item.stock_status if item.stock_status != "unknown" else prev_stock
+            new_is_preorder = False if new_stock == "out_of_stock" else item.is_preorder
 
-            became_in_stock = prev_stock == "out_of_stock" and item.stock_status == "in_stock"
+            became_in_stock = prev_stock in {"out_of_stock", "preorder"} and item.stock_status == "in_stock"
             entered_restock_section = (not prev_restock_section) and item.in_restock_section
-            became_preorder = (not prev_preorder) and (item.is_preorder or item.stock_status == "preorder")
+            became_preorder = (item.is_preorder or item.stock_status == "preorder") and (
+                (not prev_preorder) or prev_stock == "out_of_stock"
+            )
             became_out_of_stock = prev_stock in {"in_stock", "preorder"} and item.stock_status == "out_of_stock"
 
             restock_at = now if (became_in_stock or entered_restock_section) else existing.get("last_restock_at")
@@ -181,7 +204,7 @@ def sync_scraped_products(
                 UPDATE products
                 SET title = ?, url = ?, game = ?, language = ?, brand = ?, section = ?,
                     image_url = ?, price_text = ?, stock_status = ?, is_preorder = ?,
-                    in_restock_section = ?, last_seen_at = ?, last_restock_at = ?, updated_at = ?
+                    in_restock_section = ?, missed_scans = ?, last_seen_at = ?, last_restock_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -194,8 +217,9 @@ def sync_scraped_products(
                     new_image,
                     new_price,
                     new_stock,
-                    item.is_preorder,
+                    new_is_preorder,
                     item.in_restock_section,
+                    0,
                     now,
                     restock_at,
                     now,
@@ -208,11 +232,12 @@ def sync_scraped_products(
                 details = None
                 if became_in_stock or entered_restock_section:
                     event_type = "RESTOCK"
-                    details = (
-                        "Repassé en stock"
-                        if became_in_stock
-                        else "Ajouté à la section Retour en stock"
-                    )
+                    if became_in_stock and prev_stock == "preorder":
+                        details = "Disponible en stock (fin de précommande)"
+                    elif became_in_stock:
+                        details = "Repassé en stock"
+                    else:
+                        details = "Ajouté à la section Retour en stock"
                 elif became_out_of_stock:
                     event_type = "OUT_OF_STOCK"
                     details = "Passé en rupture de stock"
@@ -257,6 +282,79 @@ def sync_scraped_products(
                             "details": details,
                         }
                     )
+
+    # Detect products that disappeared from the catalog when they went out of stock
+    # (common on Magento / Point Plus, which hides OOS items instead of showing an OOS badge).
+    if not is_baseline_run and scraped_items:
+        active_before = sum(
+            1
+            for r in existing_rows
+            if not bool(r.get("hidden")) and r["stock_status"] in {"in_stock", "preorder"}
+        )
+        prev_count = max(int(site.get("last_products_count") or 0), active_before)
+        min_healthy = max(2, int(prev_count * 0.5)) if prev_count >= 3 else 1
+        if len(scraped_items) >= min_healthy:
+            for row in existing_rows:
+                if row["external_id"] in seen_ext_ids or bool(row.get("hidden")):
+                    continue
+                if row["stock_status"] not in {"in_stock", "preorder"}:
+                    continue
+
+                new_missed = int(row.get("missed_scans") or 0) + 1
+                if new_missed < _MISSED_SCANS_FOR_OOS:
+                    db.execute(
+                        "UPDATE products SET missed_scans = ?, updated_at = ? WHERE id = ?",
+                        (new_missed, now, row["id"]),
+                    )
+                else:
+                    db.execute(
+                        """
+                        UPDATE products
+                        SET stock_status = ?, is_preorder = ?, in_restock_section = ?,
+                            missed_scans = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        ("out_of_stock", False, False, new_missed, now, row["id"]),
+                    )
+                    # Only send an OUT_OF_STOCK alert if the item was seen recently (avoids stale spam on migration)
+                    if _is_recently_seen(row.get("last_seen_at")):
+                        details = "Retiré du catalogue / passé en rupture de stock"
+                        alert_id = db.execute_returning_id(
+                            """
+                            INSERT INTO alert_events (
+                                site_key, product_id, event_type, game, language, title,
+                                price_text, url, image_url, details, telegram_sent, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            RETURNING id
+                            """,
+                            (
+                                site_key,
+                                row["id"],
+                                "OUT_OF_STOCK",
+                                row["game"],
+                                row.get("language"),
+                                row["title"],
+                                row.get("price_text"),
+                                row["url"],
+                                row.get("image_url"),
+                                details,
+                                False,
+                                now,
+                            ),
+                        )
+                        alerts.append(
+                            {
+                                "id": alert_id,
+                                "site_key": site_key,
+                                "event_type": "OUT_OF_STOCK",
+                                "game": row["game"],
+                                "language": row.get("language"),
+                                "title": row["title"],
+                                "price_text": row.get("price_text"),
+                                "url": row["url"],
+                                "details": details,
+                            }
+                        )
 
     last_msg = (
         f"Initialisation réussie ({len(scraped_items)} produits TCG en veille)"
