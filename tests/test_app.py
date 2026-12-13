@@ -416,6 +416,13 @@ class TestUnitComponents(unittest.TestCase):
         self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 23, 0, tzinfo=tz))[0])
         self.assertFalse(is_within_active_hours(7, 23, "Europe/Paris", datetime(2026, 5, 10, 6, 30, tzinfo=tz))[0])
 
+        # Exact overnight window 06h58 -> 00h23
+        self.assertFalse(is_within_active_hours(6, 0, "Europe/Paris", datetime(2026, 12, 14, 6, 57, tzinfo=tz), 58, 23)[0])
+        self.assertTrue(is_within_active_hours(6, 0, "Europe/Paris", datetime(2026, 12, 14, 6, 58, tzinfo=tz), 58, 23)[0])
+        self.assertTrue(is_within_active_hours(6, 0, "Europe/Paris", datetime(2026, 12, 14, 23, 59, tzinfo=tz), 58, 23)[0])
+        self.assertTrue(is_within_active_hours(6, 0, "Europe/Paris", datetime(2026, 12, 14, 0, 22, tzinfo=tz), 58, 23)[0])
+        self.assertFalse(is_within_active_hours(6, 0, "Europe/Paris", datetime(2026, 12, 14, 0, 23, tzinfo=tz), 58, 23)[0])
+
     def test_local_worker_env_loader(self):
         from pathlib import Path
         from app.local_worker import _parse_worker_sites, load_env_file

@@ -31,8 +31,10 @@ CREATE TABLE IF NOT EXISTS app_config (
     telegram_bot_token_enc TEXT,
     telegram_chat_id TEXT,
     telegram_enabled INTEGER NOT NULL DEFAULT 1,
-    scan_start_hour INTEGER NOT NULL DEFAULT 7,
-    scan_end_hour INTEGER NOT NULL DEFAULT 23,
+    scan_start_hour INTEGER NOT NULL DEFAULT 6,
+    scan_start_minute INTEGER NOT NULL DEFAULT 58,
+    scan_end_hour INTEGER NOT NULL DEFAULT 0,
+    scan_end_minute INTEGER NOT NULL DEFAULT 23,
     scan_interval_minutes INTEGER NOT NULL DEFAULT 20,
     cron_token_fallback TEXT,
     updated_at TEXT NOT NULL
@@ -122,8 +124,10 @@ CREATE TABLE IF NOT EXISTS app_config (
     telegram_bot_token_enc TEXT,
     telegram_chat_id TEXT,
     telegram_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    scan_start_hour INTEGER NOT NULL DEFAULT 7,
-    scan_end_hour INTEGER NOT NULL DEFAULT 23,
+    scan_start_hour INTEGER NOT NULL DEFAULT 6,
+    scan_start_minute INTEGER NOT NULL DEFAULT 58,
+    scan_end_hour INTEGER NOT NULL DEFAULT 0,
+    scan_end_minute INTEGER NOT NULL DEFAULT 23,
     scan_interval_minutes INTEGER NOT NULL DEFAULT 20,
     cron_token_fallback TEXT,
     updated_at TIMESTAMPTZ NOT NULL
@@ -316,6 +320,7 @@ def init_db() -> None:
             db.execute(stmt)
 
         # Safe migrations for existing databases (avoid unnecessary ALTER TABLE locks on Postgres)
+        migrated_schedule_minutes = False
         if db.is_postgres:
             pg_cols = {
                 c["column_name"]
@@ -327,12 +332,33 @@ def init_db() -> None:
                 db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE")
             if "missed_scans" not in pg_cols:
                 db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS missed_scans INTEGER NOT NULL DEFAULT 0")
+
+            cfg_cols = {
+                c["column_name"]
+                for c in db.fetchall(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = 'app_config'"
+                )
+            }
+            if "scan_start_minute" not in cfg_cols:
+                db.execute("ALTER TABLE app_config ADD COLUMN IF NOT EXISTS scan_start_minute INTEGER NOT NULL DEFAULT 58")
+                migrated_schedule_minutes = True
+            if "scan_end_minute" not in cfg_cols:
+                db.execute("ALTER TABLE app_config ADD COLUMN IF NOT EXISTS scan_end_minute INTEGER NOT NULL DEFAULT 23")
+                migrated_schedule_minutes = True
         else:
             cols = {c["name"] for c in db.fetchall("PRAGMA table_info(products)")}
             if "hidden" not in cols:
                 db.execute("ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
             if "missed_scans" not in cols:
                 db.execute("ALTER TABLE products ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0")
+
+            cfg_cols = {c["name"] for c in db.fetchall("PRAGMA table_info(app_config)")}
+            if "scan_start_minute" not in cfg_cols:
+                db.execute("ALTER TABLE app_config ADD COLUMN scan_start_minute INTEGER NOT NULL DEFAULT 58")
+                migrated_schedule_minutes = True
+            if "scan_end_minute" not in cfg_cols:
+                db.execute("ALTER TABLE app_config ADD COLUMN scan_end_minute INTEGER NOT NULL DEFAULT 23")
+                migrated_schedule_minutes = True
 
         cfg = db.fetchone("SELECT * FROM app_config WHERE id = 1")
         if cfg is None:
@@ -343,22 +369,33 @@ def init_db() -> None:
                 """
                 INSERT INTO app_config (
                     id, admin_username, admin_password_hash, telegram_enabled,
-                    scan_start_hour, scan_end_hour, scan_interval_minutes,
-                    cron_token_fallback, updated_at
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+                    scan_start_hour, scan_start_minute, scan_end_hour, scan_end_minute,
+                    scan_interval_minutes, cron_token_fallback, updated_at
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     admin_user,
                     admin_hash,
                     True,
                     settings.scan_start_hour,
+                    settings.scan_start_minute,
                     settings.scan_end_hour,
+                    settings.scan_end_minute,
                     settings.scan_interval_minutes,
                     cron_fb,
                     now,
                 ),
             )
         else:
+            if migrated_schedule_minutes:
+                db.execute(
+                    """
+                    UPDATE app_config
+                    SET scan_start_hour = ?, scan_start_minute = ?, scan_end_hour = ?, scan_end_minute = ?, updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (6, 58, 0, 23, now),
+                )
             if not cfg.get("cron_token_fallback"):
                 db.execute(
                     "UPDATE app_config SET cron_token_fallback = ?, updated_at = ? WHERE id = 1",

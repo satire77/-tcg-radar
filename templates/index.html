@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/app.css?v=9" />
+  <link rel="stylesheet" href="/static/css/app.css?v=10" />
 </head>
 <body>
   <header class="app-header">
@@ -182,20 +182,22 @@
       <div class="card">
         <div class="field-row">
           <div class="field">
-            <label for="sched-start">Début (heure)</label>
-            <select id="sched-start" class="select"></select>
+            <label for="sched-start">Début</label>
+            <input id="sched-start" type="time" class="input" value="06:58" />
           </div>
           <div class="field">
-            <label for="sched-end">Fin (heure)</label>
-            <select id="sched-end" class="select"></select>
+            <label for="sched-end">Fin</label>
+            <input id="sched-end" type="time" class="input" value="00:23" />
           </div>
         </div>
 
         <div class="field">
           <label for="sched-interval">Fréquence de vérification</label>
           <select id="sched-interval" class="select">
+            <option value="5">Toutes les 5 minutes</option>
+            <option value="10">Toutes les 10 minutes</option>
             <option value="15">Toutes les 15 minutes</option>
-            <option value="20">Toutes les 20 minutes (recommandé)</option>
+            <option value="20">Toutes les 20 minutes</option>
             <option value="30">Toutes les 30 minutes</option>
           </select>
         </div>
@@ -206,7 +208,7 @@
       <p class="section-label">Lien pour cron-job.org (Render Gratuit)</p>
       <div class="card">
         <p class="card-subtitle" style="margin-bottom:10px;">
-          Copie ce lien secret dans <strong>cron-job.org</strong> (toutes les 15 ou 20 minutes) pour garder la surveillance active toute la journée de 7h à 23h.
+          Copie ce lien secret dans <strong>cron-job.org</strong> si besoin (la surveillance autonome tourne déjà sur GitHub Actions).
         </p>
         <div class="copy-box">
           <input id="cron-url-input" type="text" class="input" readonly />
@@ -284,6 +286,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/static/js/app.js?v=9"></script>
+  <script src="/static/js/app.js?v=10"></script>
 </body>
 </html>

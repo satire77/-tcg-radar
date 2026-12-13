@@ -38,10 +38,11 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            PARIS_HOUR=$(TZ="Europe/Paris" date +%-H)
-            if [ "$PARIS_HOUR" -lt 6 ] || [ "$PARIS_HOUR" -ge 23 ]; then
+            PARIS_MIN=$((10#$(TZ="Europe/Paris" date +%H) * 60 + 10#$(TZ="Europe/Paris" date +%M)))
+            # Plage active : 06h58 (418) -> 00h23 (23). Pause uniquement entre 00h23 et 06h57.
+            if [ "$PARIS_MIN" -ge 23 ] && [ "$PARIS_MIN" -lt 418 ]; then
               echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "Hors plage horaire (Paris: ${PARIS_HOUR}h) — pause jusqu'a 7h."
+              echo "Hors plage horaire (Paris: $(TZ='Europe/Paris' date +%H:%M), plage 06h58-00h23)."
               exit 0
             fi
           fi
@@ -95,10 +96,11 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            PARIS_HOUR=$(TZ="Europe/Paris" date +%-H)
-            if [ "$PARIS_HOUR" -lt 6 ] || [ "$PARIS_HOUR" -ge 23 ]; then
+            PARIS_MIN=$((10#$(TZ="Europe/Paris" date +%H) * 60 + 10#$(TZ="Europe/Paris" date +%M)))
+            # Plage active : 06h58 (418) -> 00h23 (23). Pause uniquement entre 00h23 et 06h57.
+            if [ "$PARIS_MIN" -ge 23 ] && [ "$PARIS_MIN" -lt 418 ]; then
               echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "Hors plage horaire (Paris: ${PARIS_HOUR}h) — pause jusqu'a 7h."
+              echo "Hors plage horaire (Paris: $(TZ='Europe/Paris' date +%H:%M), plage 06h58-00h23)."
               exit 0
             fi
           fi

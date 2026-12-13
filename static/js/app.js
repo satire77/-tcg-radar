@@ -464,19 +464,23 @@ async function loadSites() {
 
 /* ---------- Settings ---------- */
 
-function populateHourSelects() {
-  const startSel = document.getElementById("sched-start");
-  const endSel = document.getElementById("sched-end");
-  if (startSel.options.length > 0) return;
-  for (let h = 0; h <= 23; h++) {
-    const label = `${String(h).padStart(2, "0")}h00`;
-    startSel.add(new Option(label, String(h)));
-    endSel.add(new Option(label, String(h)));
+function formatHHMM(h, m) {
+  return `${String(h ?? 0).padStart(2, "0")}:${String(m ?? 0).padStart(2, "0")}`;
+}
+
+function parseHHMM(val, fallbackH, fallbackM) {
+  const parts = String(val || "").split(":");
+  if (parts.length === 2) {
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (!Number.isNaN(h) && !Number.isNaN(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return [h, m];
+    }
   }
+  return [fallbackH, fallbackM];
 }
 
 async function loadSettings() {
-  populateHourSelects();
   try {
     const data = await apiFetch("/api/settings");
     document.getElementById("tg-enabled").checked = data.telegram_enabled;
@@ -490,8 +494,8 @@ async function loadSettings() {
       ? "✓ Un token Telegram est déjà enregistré et chiffré."
       : "Chiffré automatiquement dans la base de données.";
 
-    document.getElementById("sched-start").value = String(data.scan_start_hour);
-    document.getElementById("sched-end").value = String(data.scan_end_hour);
+    document.getElementById("sched-start").value = formatHHMM(data.scan_start_hour, data.scan_start_minute ?? 0);
+    document.getElementById("sched-end").value = formatHHMM(data.scan_end_hour, data.scan_end_minute ?? 0);
     document.getElementById("sched-interval").value = String(data.scan_interval_minutes);
     document.getElementById("cron-url-input").value = data.cron_url;
   } catch (err) {
@@ -663,13 +667,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Schedule save
   document.getElementById("btn-sched-save").addEventListener("click", async () => {
-    const scan_start_hour = parseInt(document.getElementById("sched-start").value, 10);
-    const scan_end_hour = parseInt(document.getElementById("sched-end").value, 10);
+    const [scan_start_hour, scan_start_minute] = parseHHMM(document.getElementById("sched-start").value, 6, 58);
+    const [scan_end_hour, scan_end_minute] = parseHHMM(document.getElementById("sched-end").value, 0, 23);
     const scan_interval_minutes = parseInt(document.getElementById("sched-interval").value, 10);
     try {
       const res = await apiFetch("/api/settings/schedule", {
         method: "PUT",
-        body: JSON.stringify({ scan_start_hour, scan_end_hour, scan_interval_minutes }),
+        body: JSON.stringify({
+          scan_start_hour,
+          scan_start_minute,
+          scan_end_hour,
+          scan_end_minute,
+          scan_interval_minutes,
+        }),
       });
       showToast(res.message, "success");
       loadOverview();

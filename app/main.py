@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.database import DB, db_scope, get_db, init_db, normalize_iso, utcnow_iso
-from app.scanner import get_scraper, is_within_active_hours, run_scan
+from app.scanner import format_window_label, get_scraper, is_within_active_hours, run_scan
 from app.security import (
     SESSION_COOKIE_NAME,
     constant_time_equals,
@@ -155,6 +155,8 @@ async def _internal_scheduler_loop() -> None:
                     active, _ = is_within_active_hours(
                         int(cfg["scan_start_hour"]),
                         int(cfg["scan_end_hour"]),
+                        start_minute=int(cfg.get("scan_start_minute", 0)),
+                        end_minute=int(cfg.get("scan_end_minute", 0)),
                     )
                     if active:
                         site_cnt = db.fetchone(
@@ -238,7 +240,9 @@ class TelegramTestPayload(BaseModel):
 
 class ScheduleUpdatePayload(BaseModel):
     scan_start_hour: int = Field(..., ge=0, le=23)
+    scan_start_minute: int = Field(default=0, ge=0, le=59)
     scan_end_hour: int = Field(..., ge=0, le=23)
+    scan_end_minute: int = Field(default=0, ge=0, le=59)
     scan_interval_minutes: int = Field(..., ge=5, le=60)
 
 
@@ -370,7 +374,7 @@ async def cron_scan(
 ):
     provided = (token or request.headers.get("X-Cron-Token") or "").strip()
     cfg = db.fetchone(
-        "SELECT cron_token_fallback, scan_start_hour, scan_end_hour, scan_interval_minutes FROM app_config WHERE id = 1"
+        "SELECT cron_token_fallback, scan_start_hour, scan_start_minute, scan_end_hour, scan_end_minute, scan_interval_minutes FROM app_config WHERE id = 1"
     )
     expected = _active_cron_token(cfg)
     if not expected or not constant_time_equals(provided, expected):
@@ -385,9 +389,11 @@ async def cron_scan(
         return await run_scan(trigger="cron", force=force)
 
     start_h = int(cfg["scan_start_hour"]) if cfg else get_settings().scan_start_hour
+    start_m = int(cfg.get("scan_start_minute", get_settings().scan_start_minute)) if cfg else get_settings().scan_start_minute
     end_h = int(cfg["scan_end_hour"]) if cfg else get_settings().scan_end_hour
+    end_m = int(cfg.get("scan_end_minute", get_settings().scan_end_minute)) if cfg else get_settings().scan_end_minute
     interval_min = int(cfg["scan_interval_minutes"]) if cfg else get_settings().scan_interval_minutes
-    active, local_now = is_within_active_hours(start_h, end_h)
+    active, local_now = is_within_active_hours(start_h, end_h, start_minute=start_m, end_minute=end_m)
     if not force and not active:
         if is_head:
             return Response(status_code=status.HTTP_200_OK)
@@ -395,7 +401,7 @@ async def cron_scan(
             "status": "skipped",
             "reason": "outside_active_hours",
             "paris_time": local_now.strftime("%H:%M"),
-            "window": f"{start_h:02d}h-{end_h:02d}h",
+            "window": format_window_label(start_h, end_h, start_m, end_m),
         }
 
     # Respect configured scan_interval_minutes even if cron-job.org pings every 10 min to keep Render Free awake
@@ -428,10 +434,12 @@ async def cron_scan(
 @app.get("/api/overview")
 def api_overview(db: DB = Depends(get_db), user: str = Depends(require_user)):
     cfg = db.fetchone("SELECT * FROM app_config WHERE id = 1") or {}
-    start_h = int(cfg.get("scan_start_hour", 7))
-    end_h = int(cfg.get("scan_end_hour", 23))
+    start_h = int(cfg.get("scan_start_hour", get_settings().scan_start_hour))
+    start_m = int(cfg.get("scan_start_minute", get_settings().scan_start_minute))
+    end_h = int(cfg.get("scan_end_hour", get_settings().scan_end_hour))
+    end_m = int(cfg.get("scan_end_minute", get_settings().scan_end_minute))
     interval = int(cfg.get("scan_interval_minutes", 20))
-    active, paris_now = is_within_active_hours(start_h, end_h)
+    active, paris_now = is_within_active_hours(start_h, end_h, start_minute=start_m, end_minute=end_m)
 
     since_24h = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     total_products = int((db.fetchone("SELECT COUNT(*) AS c FROM products WHERE hidden = ?", (False,)) or {"c": 0})["c"])
@@ -452,7 +460,7 @@ def api_overview(db: DB = Depends(get_db), user: str = Depends(require_user)):
         "username": user,
         "paris_time": paris_now.strftime("%H:%M"),
         "active_window": active,
-        "window_label": f"{start_h:02d}h–{end_h:02d}h",
+        "window_label": format_window_label(start_h, end_h, start_m, end_m),
         "scan_interval_minutes": interval,
         "db_backend": get_settings().db_backend_label,
         "telegram_configured": bool(
@@ -755,8 +763,10 @@ def api_get_settings(
         "telegram_enabled": bool(cfg.get("telegram_enabled", True)),
         "has_telegram_token": bool(cfg.get("telegram_bot_token_enc")),
         "telegram_chat_id": cfg.get("telegram_chat_id") or "",
-        "scan_start_hour": int(cfg.get("scan_start_hour", 7)),
-        "scan_end_hour": int(cfg.get("scan_end_hour", 23)),
+        "scan_start_hour": int(cfg.get("scan_start_hour", get_settings().scan_start_hour)),
+        "scan_start_minute": int(cfg.get("scan_start_minute", get_settings().scan_start_minute)),
+        "scan_end_hour": int(cfg.get("scan_end_hour", get_settings().scan_end_hour)),
+        "scan_end_minute": int(cfg.get("scan_end_minute", get_settings().scan_end_minute)),
         "scan_interval_minutes": int(cfg.get("scan_interval_minutes", 20)),
         "cron_url": f"{base_url}/api/cron/scan?token={cron_token}",
         "db_backend": get_settings().db_backend_label,
@@ -843,10 +853,18 @@ def api_update_schedule(
     db.execute(
         """
         UPDATE app_config
-        SET scan_start_hour = ?, scan_end_hour = ?, scan_interval_minutes = ?, updated_at = ?
+        SET scan_start_hour = ?, scan_start_minute = ?, scan_end_hour = ?, scan_end_minute = ?,
+            scan_interval_minutes = ?, updated_at = ?
         WHERE id = 1
         """,
-        (payload.scan_start_hour, payload.scan_end_hour, payload.scan_interval_minutes, utcnow_iso()),
+        (
+            payload.scan_start_hour,
+            payload.scan_start_minute,
+            payload.scan_end_hour,
+            payload.scan_end_minute,
+            payload.scan_interval_minutes,
+            utcnow_iso(),
+        ),
     )
     db.commit()
     return {"ok": True, "message": "Horaires de surveillance enregistrés."}

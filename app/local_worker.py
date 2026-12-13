@@ -94,15 +94,17 @@ async def worker_loop(
             with db_scope() as db:
                 cfg = (
                     db.fetchone(
-                        "SELECT scan_start_hour, scan_end_hour, scan_interval_minutes FROM app_config WHERE id = 1"
+                        "SELECT scan_start_hour, scan_start_minute, scan_end_hour, scan_end_minute, scan_interval_minutes FROM app_config WHERE id = 1"
                     )
                     or {}
                 )
                 start_h = int(cfg.get("scan_start_hour", settings.scan_start_hour))
+                start_m = int(cfg.get("scan_start_minute", settings.scan_start_minute))
                 end_h = int(cfg.get("scan_end_hour", settings.scan_end_hour))
+                end_m = int(cfg.get("scan_end_minute", settings.scan_end_minute))
                 interval_min = int(cfg.get("scan_interval_minutes", settings.scan_interval_minutes))
 
-            active, _ = is_within_active_hours(start_h, end_h)
+            active, _ = is_within_active_hours(start_h, end_h, start_minute=start_m, end_minute=end_m)
             should_run_now = active if respect_hours else (first_run or active)
             if should_run_now:
                 for sk in sites:
@@ -130,10 +132,12 @@ async def worker_loop(
                 first_run = False
             else:
                 log.info(
-                    "[%s] En pause hors horaires (%02dh-%02dh, heure de Paris).",
+                    "[%s] En pause hors horaires (%02dh%02d-%02dh%02d, heure de Paris).",
                     _paris_clock(),
                     start_h,
+                    start_m,
                     end_h,
+                    end_m,
                 )
 
             if run_once:

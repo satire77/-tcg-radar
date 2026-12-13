@@ -21,8 +21,12 @@ services:
       - key: TIMEZONE
         value: "Europe/Paris"
       - key: SCAN_START_HOUR
-        value: "7"
+        value: "6"
+      - key: SCAN_START_MINUTE
+        value: "58"
       - key: SCAN_END_HOUR
+        value: "0"
+      - key: SCAN_END_MINUTE
         value: "23"
       - key: SCAN_INTERVAL_MINUTES
         value: "20"

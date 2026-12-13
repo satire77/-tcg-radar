@@ -30,19 +30,34 @@ def get_scraper(site_key: str):
     raise ValueError(f"Site inconnu : {site_key}")
 
 
+def format_window_label(
+    start_hour: int,
+    end_hour: int,
+    start_minute: int = 0,
+    end_minute: int = 0,
+) -> str:
+    if start_minute == 0 and end_minute == 0:
+        return f"{start_hour:02d}h–{end_hour:02d}h"
+    return f"{start_hour:02d}h{start_minute:02d}–{end_hour:02d}h{end_minute:02d}"
+
+
 def is_within_active_hours(
     start_hour: int,
     end_hour: int,
     tz_name: str | None = None,
     now_dt: datetime | None = None,
+    start_minute: int = 0,
+    end_minute: int = 0,
 ) -> tuple[bool, datetime]:
     tz = ZoneInfo(tz_name or get_settings().timezone)
     local_now = now_dt.astimezone(tz) if now_dt else datetime.now(tz)
-    hour = local_now.hour
-    if start_hour <= end_hour:
-        active = start_hour <= hour < end_hour
+    now_total = local_now.hour * 60 + local_now.minute
+    start_total = start_hour * 60 + start_minute
+    end_total = end_hour * 60 + end_minute
+    if start_total <= end_total:
+        active = start_total <= now_total < end_total
     else:
-        active = hour >= start_hour or hour < end_hour
+        active = now_total >= start_total or now_total < end_total
     return active, local_now
 
 
@@ -408,11 +423,19 @@ async def run_scan(
         with db_scope() as db:
             cfg = db.fetchone("SELECT * FROM app_config WHERE id = 1") or {}
             start_hour = int(cfg.get("scan_start_hour", get_settings().scan_start_hour))
+            start_minute = int(cfg.get("scan_start_minute", get_settings().scan_start_minute))
             end_hour = int(cfg.get("scan_end_hour", get_settings().scan_end_hour))
-            active, local_now = is_within_active_hours(start_hour, end_hour)
+            end_minute = int(cfg.get("scan_end_minute", get_settings().scan_end_minute))
+            active, local_now = is_within_active_hours(
+                start_hour,
+                end_hour,
+                start_minute=start_minute,
+                end_minute=end_minute,
+            )
 
             if not force and not active:
-                summary = f"Hors plage horaire ({start_hour}h–{end_hour}h, heure Paris : {local_now.strftime('%H:%M')})"
+                win_label = format_window_label(start_hour, end_hour, start_minute, end_minute)
+                summary = f"Hors plage horaire ({win_label}, heure Paris : {local_now.strftime('%H:%M')})"
                 now = utcnow_iso()
                 db.execute(
                     """
@@ -425,7 +448,7 @@ async def run_scan(
                     "status": "skipped",
                     "reason": "outside_active_hours",
                     "paris_time": local_now.strftime("%H:%M"),
-                    "window": f"{start_hour:02d}h-{end_hour:02d}h",
+                    "window": win_label,
                     "message": summary,
                 }
 

@@ -44,7 +44,9 @@ class Settings:
     app_password: str
     timezone: str
     scan_start_hour: int
+    scan_start_minute: int
     scan_end_hour: int
+    scan_end_minute: int
     scan_interval_minutes: int
     session_days: int
     enable_internal_scheduler: bool
@@ -85,8 +87,10 @@ def get_settings() -> Settings:
         app_username=os.getenv("APP_USERNAME", "").strip(),
         app_password=os.getenv("APP_PASSWORD", "").strip(),
         timezone=os.getenv("TIMEZONE", "Europe/Paris").strip() or "Europe/Paris",
-        scan_start_hour=_as_int(os.getenv("SCAN_START_HOUR"), 7, 0, 23),
-        scan_end_hour=_as_int(os.getenv("SCAN_END_HOUR"), 23, 0, 23),
+        scan_start_hour=_as_int(os.getenv("SCAN_START_HOUR"), 6, 0, 23),
+        scan_start_minute=_as_int(os.getenv("SCAN_START_MINUTE"), 58, 0, 59),
+        scan_end_hour=_as_int(os.getenv("SCAN_END_HOUR"), 0, 0, 23),
+        scan_end_minute=_as_int(os.getenv("SCAN_END_MINUTE"), 23, 0, 59),
         scan_interval_minutes=_as_int(os.getenv("SCAN_INTERVAL_MINUTES"), 20, 5, 120),
         session_days=_as_int(os.getenv("SESSION_DAYS"), 30, 1, 90),
         enable_internal_scheduler=_as_bool(os.getenv("ENABLE_INTERNAL_SCHEDULER"), default=True),
