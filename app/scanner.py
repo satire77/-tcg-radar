@@ -289,6 +289,7 @@ def sync_scraped_products(
                             "price_text": new_price,
                             "url": new_url,
                             "details": details,
+                            "stock_status": new_stock,
                         }
                     )
 
@@ -362,6 +363,7 @@ def sync_scraped_products(
                                 "price_text": row.get("price_text"),
                                 "url": row["url"],
                                 "details": details,
+                                "stock_status": "out_of_stock",
                             }
                         )
 

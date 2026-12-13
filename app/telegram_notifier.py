@@ -50,14 +50,32 @@ def format_alert_message(
     game_emoji, game_label = GAME_META.get(game, ("🃏", game))
     site_label = SITE_LABELS.get(site_key, site_key)
 
+    effective_stock = stock_status
+    if not effective_stock:
+        if event_type == "RESTOCK":
+            effective_stock = "in_stock"
+        elif event_type == "OUT_OF_STOCK":
+            effective_stock = "out_of_stock"
+        elif event_type == "PREORDER":
+            effective_stock = "preorder"
+
     header_suffix = ""
     if event_type == "NEW":
-        if stock_status == "in_stock":
+        if effective_stock == "in_stock":
             header_suffix = " — ✅ EN STOCK"
-        elif stock_status == "out_of_stock":
+        elif effective_stock == "out_of_stock":
             header_suffix = " — ❌ HORS STOCK"
-    elif event_type == "PREORDER" and stock_status == "out_of_stock":
+    elif event_type == "PREORDER" and effective_stock == "out_of_stock":
         header_suffix = " — ❌ HORS STOCK"
+
+    if effective_stock == "in_stock":
+        stock_line = "📊 Stock : <b>✅ EN STOCK</b>"
+    elif effective_stock == "out_of_stock":
+        stock_line = "📊 Stock : <b>❌ HORS STOCK</b>"
+    elif effective_stock == "preorder":
+        stock_line = "📊 Stock : <b>⏳ PRÉCOMMANDE</b>"
+    else:
+        stock_line = "📊 Stock : <b>❓ À vérifier</b>"
 
     lang_part = f" • <b>{html.escape(language)}</b>" if language else ""
     lines = [
@@ -65,6 +83,7 @@ def format_alert_message(
         f"{game_emoji} {game_label}{lang_part} — <i>{html.escape(site_label)}</i>",
         "",
         f"📦 <b>{html.escape(title)}</b>",
+        stock_line,
     ]
     if price_text:
         lines.append(f"💶 Prix : <b>{html.escape(price_text)}</b>")

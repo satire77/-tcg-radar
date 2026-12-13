@@ -908,6 +908,7 @@ class TestEndToEndApp(unittest.TestCase):
                 stock_status=a_oos["stock_status"],
             )
             self.assertIn("NOUVEAU PRODUIT — ❌ HORS STOCK", tg_oos)
+            self.assertIn("📊 Stock : <b>❌ HORS STOCK</b>", tg_oos)
 
             tg_in = format_alert_message(
                 event_type="NEW",
@@ -919,6 +920,7 @@ class TestEndToEndApp(unittest.TestCase):
                 stock_status="in_stock",
             )
             self.assertIn("NOUVEAU PRODUIT — ✅ EN STOCK", tg_in)
+            self.assertIn("📊 Stock : <b>✅ EN STOCK</b>", tg_in)
 
             pack_live = ScrapedProduct(
                 site_key="pointplus",

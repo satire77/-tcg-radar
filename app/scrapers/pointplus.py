@@ -283,6 +283,10 @@ def verify_pointplus_product_page_stock(html: str) -> Optional[str]:
     if any(h in text_norm for h in _PREORDER_HINTS):
         return "preorder"
 
+    # Logged-in Point Plus detail page with product-essential block but no cart button = out of stock
+    if root.find(predicate=lambda n: n.has_class("product-essential") or n.has_class("product-shop")):
+        return "out_of_stock"
+
     return None
 
 
@@ -558,11 +562,15 @@ class PointPlusScraper:
                         logger.warning("Point Plus page error on %s: %s", url, exc)
                         break
 
-            # Verify real stock on product detail pages for Combo/Pack/Bundle or unknown-stock items
-            # (Magento 1 grids can show bundle items as in-stock even when child products are out of stock)
+            # Verify real stock on product detail pages (unknown-stock items first, then Combo/Pack/Bundle)
+            # (Magento 1 grids can hide stock or show bundle items as in-stock when child products are OOS)
+            candidates = sorted(
+                merged.values(),
+                key=lambda it: 0 if it.stock_status == "unknown" else 1,
+            )
             verified_count = 0
-            for item in merged.values():
-                if verified_count >= 25:
+            for item in candidates:
+                if verified_count >= 60:
                     break
                 title_norm = normalize_text(item.title)
                 needs_verify = item.stock_status == "unknown" or (
@@ -583,7 +591,7 @@ class PointPlusScraper:
                             item.is_preorder = True
                         elif real_status == "in_stock" and item.stock_status == "unknown":
                             item.stock_status = "in_stock"
-                    await asyncio.sleep(0.2)
+                    await asyncio.sleep(0.15)
                 except Exception as exc:
                     logger.warning("Point Plus detail verify error on %s: %s", item.url, exc)
 
