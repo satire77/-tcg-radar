@@ -395,7 +395,7 @@ class TestUnitComponents(unittest.TestCase):
         from app.local_worker import _parse_worker_sites, load_env_file
 
         self.assertEqual(_parse_worker_sites("all"), ["pointplus", "distriwiz"])
-        self.assertEqual(_parse_worker_sites(""), ["pointplus", "distriwiz"])
+        self.assertEqual(_parse_worker_sites(""), ["pointplus"])
         self.assertEqual(_parse_worker_sites("pointplus"), ["pointplus"])
         self.assertEqual(_parse_worker_sites("pointplus,distriwiz"), ["pointplus", "distriwiz"])
 

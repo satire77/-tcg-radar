@@ -59,13 +59,20 @@ def _paris_clock() -> str:
 
 def _parse_worker_sites(raw_site: str | None) -> list[str]:
     raw = (raw_site or "").strip().lower()
-    if not raw or raw in {"all", "both", "*"}:
+    if not raw:
+        return ["pointplus"]
+    if raw in {"all", "both", "*"}:
         return ["pointplus", "distriwiz"]
     parts = [p.strip().lower() for p in raw.split(",") if p.strip()]
-    return parts or ["pointplus", "distriwiz"]
+    return parts or ["pointplus"]
 
 
-async def worker_loop(site_key: str, run_once: bool = False, logger: logging.Logger | None = None) -> None:
+async def worker_loop(
+    site_key: str,
+    run_once: bool = False,
+    respect_hours: bool = False,
+    logger: logging.Logger | None = None,
+) -> None:
     log = logger or logging.getLogger("tcg_radar.worker")
     init_db()
     settings = get_settings()
@@ -96,14 +103,13 @@ async def worker_loop(site_key: str, run_once: bool = False, logger: logging.Log
                 interval_min = int(cfg.get("scan_interval_minutes", settings.scan_interval_minutes))
 
             active, _ = is_within_active_hours(start_h, end_h)
-            if first_run or active:
+            should_run_now = active if respect_hours else (first_run or active)
+            if should_run_now:
                 for sk in sites:
                     log.info("[%s] Lancement du scan (%s)...", _paris_clock(), sk)
-                    # Point Plus is disabled on Render (IP block), so the local worker always scans it.
-                    # Distriwiz respects its enabled toggle in the app (enabled by default).
                     res = await run_scan(
                         trigger="local",
-                        force=first_run or run_once,
+                        force=(not respect_hours) and (first_run or run_once),
                         site_key=sk,
                         ignore_enabled=(sk == "pointplus"),
                     )
@@ -152,13 +158,18 @@ def main() -> None:
     load_env_file(base_dir / ".env")
     get_settings.cache_clear()
 
-    parser = argparse.ArgumentParser(description="Worker local TCG Radar (Point Plus & Distriwiz)")
+    parser = argparse.ArgumentParser(description="Worker TCG Radar")
     parser.add_argument(
         "--site",
-        default=os.getenv("WORKER_SITE", "all"),
-        help="Site(s) a surveiller : all, pointplus, distriwiz (defaut: all)",
+        default=os.getenv("WORKER_SITE", "pointplus"),
+        help="Site a surveiller (defaut: pointplus)",
     )
     parser.add_argument("--once", action="store_true", help="Effectuer un seul scan puis quitter")
+    parser.add_argument(
+        "--respect-hours",
+        action="store_true",
+        help="Respecter la plage horaire active configuree meme en mode --once",
+    )
     parser.add_argument(
         "--log-file",
         default=str(base_dir / "pointplus_worker.log"),
@@ -174,7 +185,14 @@ def main() -> None:
         except Exception:
             pass
     try:
-        asyncio.run(worker_loop(site_key=args.site, run_once=args.once, logger=log))
+        asyncio.run(
+            worker_loop(
+                site_key=args.site,
+                run_once=args.once,
+                respect_hours=args.respect_hours,
+                logger=log,
+            )
+        )
     except KeyboardInterrupt:
         log.info("Arrete.")
 
