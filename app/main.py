@@ -495,19 +495,26 @@ def api_alerts(
     clauses: list[str] = []
     params: list = []
     if game in {"pokemon", "one_piece"}:
-        clauses.append("game = ?")
+        clauses.append("a.game = ?")
         params.append(game)
     if event_type in {"NEW", "RESTOCK", "PREORDER", "OUT_OF_STOCK"}:
-        clauses.append("event_type = ?")
+        clauses.append("a.event_type = ?")
         params.append(event_type)
     if site in {"distriwiz", "pointplus"}:
-        clauses.append("site_key = ?")
+        clauses.append("a.site_key = ?")
         params.append(site)
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     params.append(limit)
     rows = db.fetchall(
-        f"SELECT * FROM alert_events {where} ORDER BY created_at DESC LIMIT ?",
+        f"""
+        SELECT a.*, p.stock_status AS product_stock_status
+        FROM alert_events a
+        LEFT JOIN products p ON p.id = a.product_id
+        {where}
+        ORDER BY a.created_at DESC
+        LIMIT ?
+        """,
         params,
     )
     return {
@@ -523,6 +530,7 @@ def api_alerts(
                 "url": a["url"],
                 "image_url": a.get("image_url"),
                 "details": a.get("details"),
+                "stock_status": a.get("product_stock_status"),
                 "telegram_sent": bool(a.get("telegram_sent")),
                 "telegram_error": a.get("telegram_error"),
                 "created_at": normalize_iso(a.get("created_at")),

@@ -44,14 +44,24 @@ def format_alert_message(
     price_text: str | None = None,
     language: str | None = None,
     details: str | None = None,
+    stock_status: str | None = None,
 ) -> str:
     ev_emoji, ev_label = EVENT_META.get(event_type, ("🔔", event_type))
     game_emoji, game_label = GAME_META.get(game, ("🃏", game))
     site_label = SITE_LABELS.get(site_key, site_key)
 
+    header_suffix = ""
+    if event_type == "NEW":
+        if stock_status == "in_stock":
+            header_suffix = " — ✅ EN STOCK"
+        elif stock_status == "out_of_stock":
+            header_suffix = " — ❌ HORS STOCK"
+    elif event_type == "PREORDER" and stock_status == "out_of_stock":
+        header_suffix = " — ❌ HORS STOCK"
+
     lang_part = f" • <b>{html.escape(language)}</b>" if language else ""
     lines = [
-        f"{ev_emoji} <b>{ev_label}</b>",
+        f"{ev_emoji} <b>{ev_label}{header_suffix}</b>",
         f"{game_emoji} {game_label}{lang_part} — <i>{html.escape(site_label)}</i>",
         "",
         f"📦 <b>{html.escape(title)}</b>",

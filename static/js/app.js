@@ -206,12 +206,22 @@ async function loadAlerts() {
         const lang = a.language ? `<span class="badge badge-neutral">${esc(a.language)}</span>` : "";
         const siteLabel = SITE_NAMES[a.site_key] || a.site_key;
         const tgBadge = a.telegram_sent ? '<span class="badge badge-neutral">Telegram ✓</span>' : "";
+        let alertStockBadge = "";
+        if (a.event_type === "NEW" || a.event_type === "PREORDER") {
+          const detLow = (a.details || "").toLowerCase();
+          if (detLow.includes("hors stock") || a.stock_status === "out_of_stock") {
+            alertStockBadge = '<span class="badge badge-oos">❌ Hors stock</span>';
+          } else if (detLow.includes("en stock") || a.stock_status === "in_stock") {
+            alertStockBadge = '<span class="badge badge-new">✅ En stock</span>';
+          }
+        }
         return `
           <article class="product-card" data-alert-id="${a.id}">
             ${renderThumb(a.image_url, a.game)}
             <div class="product-body">
               <div class="badge-row">
                 ${eventBadge(a.event_type)}
+                ${alertStockBadge}
                 ${gameBadge(a.game)}
                 ${lang}
                 ${tgBadge}

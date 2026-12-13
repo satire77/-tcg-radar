@@ -128,13 +128,21 @@ def sync_scraped_products(
             if not is_baseline_run:
                 if item.is_preorder or item.stock_status == "preorder":
                     event_type = "PREORDER"
-                    details = "Nouvelle précommande détectée"
+                    if item.stock_status == "out_of_stock":
+                        details = "Nouvelle précommande — ❌ Hors stock (alerte auto dès dispo)"
+                    else:
+                        details = "Nouvelle précommande — ⏳ Disponible"
                 elif item.in_restock_section:
                     event_type = "RESTOCK"
                     details = "Apparu dans la section Retour en stock"
                 else:
                     event_type = "NEW"
-                    details = "Nouveau produit détecté"
+                    if item.stock_status == "in_stock":
+                        details = "Nouveau produit — ✅ En stock (commandable maintenant)"
+                    elif item.stock_status == "out_of_stock":
+                        details = "Nouveau produit — ❌ Hors stock (alerte auto dès la mise en stock)"
+                    else:
+                        details = "Nouveau produit détecté (statut stock non précisé)"
 
                 alert_id = db.execute_returning_id(
                     """
@@ -170,6 +178,7 @@ def sync_scraped_products(
                         "price_text": item.price_text,
                         "url": item.url,
                         "details": details,
+                        "stock_status": item.stock_status,
                     }
                 )
         else:
@@ -505,6 +514,7 @@ async def run_scan(
                                 price_text=alert.get("price_text"),
                                 language=alert.get("language"),
                                 details=alert.get("details"),
+                                stock_status=alert.get("stock_status"),
                             )
                             pending_telegram_alerts.append((alert["id"], msg, alert["url"]))
             except AuthError as exc:

@@ -859,6 +859,59 @@ class TestEndToEndApp(unittest.TestCase):
             row_evoli = db.fetchone("SELECT stock_status FROM products WHERE external_id = '119879'")
             self.assertEqual(row_evoli["stock_status"], "out_of_stock")
 
+            # NEW product listed out_of_stock first must say Hors stock, then fire RESTOCK when stock opens
+            from app.telegram_notifier import format_alert_message
+
+            pack_oos = ScrapedProduct(
+                site_key="pointplus",
+                external_id="POKACT-047",
+                title='PACK PARTAGE-047 "NOEL"',
+                url="https://pointplus.nap-retail.com/pokact-047",
+                game="pokemon",
+                stock_status="out_of_stock",
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_new_oos = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_oos])
+            self.assertEqual(len(r_new_oos.created_alerts), 1)
+            a_oos = r_new_oos.created_alerts[0]
+            self.assertEqual(a_oos["event_type"], "NEW")
+            self.assertEqual(a_oos["stock_status"], "out_of_stock")
+            self.assertIn("Hors stock", a_oos["details"])
+            tg_oos = format_alert_message(
+                event_type=a_oos["event_type"],
+                game=a_oos["game"],
+                site_key=a_oos["site_key"],
+                title=a_oos["title"],
+                url=a_oos["url"],
+                details=a_oos["details"],
+                stock_status=a_oos["stock_status"],
+            )
+            self.assertIn("NOUVEAU PRODUIT — ❌ HORS STOCK", tg_oos)
+
+            tg_in = format_alert_message(
+                event_type="NEW",
+                game="pokemon",
+                site_key="distriwiz",
+                title="Pack En Stock",
+                url="https://distriwiz.com/p/1",
+                details="Nouveau produit — ✅ En stock (commandable maintenant)",
+                stock_status="in_stock",
+            )
+            self.assertIn("NOUVEAU PRODUIT — ✅ EN STOCK", tg_in)
+
+            pack_live = ScrapedProduct(
+                site_key="pointplus",
+                external_id="POKACT-047",
+                title='PACK PARTAGE-047 "NOEL"',
+                url="https://pointplus.nap-retail.com/pokact-047",
+                game="pokemon",
+                stock_status="in_stock",
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_live = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_live])
+            self.assertEqual(len(r_live.created_alerts), 1)
+            self.assertEqual(r_live.created_alerts[0]["event_type"], "RESTOCK")
+
             # Clean up so shared TestEndToEndApp DB remains untouched for other tests
             db.execute("DELETE FROM alert_events WHERE site_key = 'pointplus'")
             db.execute("DELETE FROM products WHERE site_key = 'pointplus'")
