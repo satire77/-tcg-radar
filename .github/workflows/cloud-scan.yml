@@ -1,9 +1,9 @@
-name: Autonomous Cloud Scan (Distriwiz & NAP Presse)
+name: Cloud Scan (Distriwiz & NAP Presse)
 
 on:
   schedule:
-    # Every 5 minutes covering 07:00-23:00 Europe/Paris (winter UTC+1 and summer UTC+2)
-    - cron: "*/5 5-22 * * *"
+    # Off-peak 5-minute schedule (avoids :00/:05 GitHub Actions congestion)
+    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
   workflow_dispatch:
     inputs:
       site:
@@ -26,36 +26,44 @@ jobs:
       group: tcg-radar-cloud-distriwiz
       cancel-in-progress: false
     steps:
-      - name: Check required secrets
-        id: check_secrets
+      - name: Check secrets and Paris hours
+        id: gate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Ajoute DATABASE_URL et ENCRYPTION_KEY dans Settings -> Secrets and variables -> Actions."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Secrets DATABASE_URL / ENCRYPTION_KEY manquants."
+            exit 0
           fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            PARIS_HOUR=$(TZ="Europe/Paris" date +%-H)
+            if [ "$PARIS_HOUR" -lt 6 ] || [ "$PARIS_HOUR" -ge 23 ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "Hors plage horaire (Paris: ${PARIS_HOUR}h) — pause jusqu'a 7h."
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
 
       - name: Install dependencies
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         run: pip install -r requirements.txt
 
       - name: Run autonomous Distriwiz scan
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
@@ -75,36 +83,44 @@ jobs:
       group: tcg-radar-cloud-pointplus
       cancel-in-progress: false
     steps:
-      - name: Check required secrets
-        id: check_secrets
+      - name: Check secrets and Paris hours
+        id: gate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Ajoute DATABASE_URL et ENCRYPTION_KEY dans Settings -> Secrets and variables -> Actions."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Secrets DATABASE_URL / ENCRYPTION_KEY manquants."
+            exit 0
           fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            PARIS_HOUR=$(TZ="Europe/Paris" date +%-H)
+            if [ "$PARIS_HOUR" -lt 6 ] || [ "$PARIS_HOUR" -ge 23 ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "Hors plage horaire (Paris: ${PARIS_HOUR}h) — pause jusqu'a 7h."
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
 
       - name: Install dependencies
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         run: pip install -r requirements.txt
 
       - name: Run autonomous NAP Presse scan
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.gate.outputs.run == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
