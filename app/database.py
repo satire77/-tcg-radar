@@ -405,13 +405,22 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
     """
     from app.tcg_filter import classify_tcg_product
 
-    rows = db.fetchall("SELECT id, title, brand, section, game, language, hidden FROM products")
+    rows = db.fetchall("SELECT id, title, brand, section, game, language, hidden, first_seen_at FROM products")
     removed = 0
+    restored = 0
     updated_lang = 0
 
     for row in rows:
         sec = row.get("section") or ""
-        hint = "pokemon" if sec == "famille-pokemon" else None
+        sec_low = sec.lower()
+        hint = None
+        if "pokemon" in sec_low:
+            hint = "pokemon"
+        elif "one-piece" in sec_low or "one piece" in sec_low or "onepiece" in sec_low:
+            hint = "one_piece"
+        elif row.get("game") in {"pokemon", "one_piece"}:
+            hint = row.get("game")
+
         res = classify_tcg_product(
             title=row["title"],
             brand=row.get("brand"),
@@ -423,19 +432,33 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
                 db.execute("DELETE FROM alert_events WHERE product_id = ?", (row["id"],))
                 db.execute("UPDATE products SET hidden = ? WHERE id = ?", (True, row["id"]))
                 removed += 1
-        elif not bool(row.get("hidden")) and (
-            res.language != row.get("language") or res.game != row.get("game")
-        ):
-            db.execute(
-                "UPDATE products SET game = ?, language = ? WHERE id = ?",
-                (res.game, res.language, row["id"]),
-            )
-            updated_lang += 1
+        else:
+            # Restore genuine TCG items with truncated Point Plus titles accidentally hidden during today's filter pass
+            first_seen_iso = normalize_iso(row.get("first_seen_at")) or ""
+            if (
+                bool(row.get("hidden"))
+                and first_seen_iso >= "2026-12-13"
+                and (row["title"].endswith(("...", "…")) or "pokemon" in sec_low)
+            ):
+                db.execute(
+                    "UPDATE products SET hidden = ?, game = ?, language = ? WHERE id = ?",
+                    (False, res.game, res.language, row["id"]),
+                )
+                restored += 1
+            elif not bool(row.get("hidden")) and (
+                res.language != row.get("language") or res.game != row.get("game")
+            ):
+                db.execute(
+                    "UPDATE products SET game = ?, language = ? WHERE id = ?",
+                    (res.game, res.language, row["id"]),
+                )
+                updated_lang += 1
 
-    # Also clean stale non-TCG alert events (e.g. pens/headphones/bags from an older worker version)
-    alert_rows = db.fetchall("SELECT id, title FROM alert_events")
+    # Also clean stale non-TCG alert events while preserving valid alerts whose titles were truncated
+    alert_rows = db.fetchall("SELECT id, title, game FROM alert_events")
     for arow in alert_rows:
-        if classify_tcg_product(title=arow["title"]) is None:
+        ahint = arow.get("game") if arow.get("game") in {"pokemon", "one_piece"} else None
+        if classify_tcg_product(title=arow["title"], section_game_hint=ahint) is None:
             db.execute("DELETE FROM alert_events WHERE id = ?", (arow["id"],))
 
-    return {"removed": removed, "updated_lang": updated_lang}
+    return {"removed": removed, "restored": restored, "updated_lang": updated_lang}

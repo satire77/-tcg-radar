@@ -27,8 +27,8 @@ POINTPLUS_LOGIN_URL = f"{POINTPLUS_BASE}/customer/account/login/"
 
 POINTPLUS_DEFAULT_SEARCHES: list[tuple[str, str, Optional[str], int]] = [
     ("precommandes", "/conseils-et-actus/precommandes.html", None, 4),
-    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", None, 6),
-    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", None, 12),
+    ("recherche-one-piece", "/catalogsearch/result/?q=one+piece", "one_piece", 6),
+    ("recherche-pokemon", "/catalogsearch/result/?q=pokemon", "pokemon", 12),
     ("recherche-pokemon-booster", "/catalogsearch/result/?q=pokemon+booster", "pokemon", 5),
     ("recherche-pokemon-coffret", "/catalogsearch/result/?q=pokemon+coffret", "pokemon", 5),
     ("recherche-pokemon-tin", "/catalogsearch/result/?q=pokemon+tin", "pokemon", 4),
@@ -362,10 +362,17 @@ def parse_pointplus_catalog_html(
         if not name_link:
             continue
 
-        title = clean_text(name_link.text()) or clean_text(name_link.attr("title"))
+        text_title = clean_text(name_link.text())
+        attr_title = clean_text(name_link.attr("title"))
         img = item.find("img")
-        if not title and img:
-            title = clean_text(img.attr("alt"))
+        alt_title = clean_text(img.attr("alt")) if img else ""
+        title_candidates = [t for t in (attr_title, alt_title, text_title) if t]
+        non_truncated = [t for t in title_candidates if not t.endswith(("...", "…"))]
+        title = (
+            max(non_truncated, key=len)
+            if non_truncated
+            else (max(title_candidates, key=len) if title_candidates else "")
+        )
         if not title:
             continue
 

@@ -159,12 +159,17 @@ class TestUnitComponents(unittest.TestCase):
         self.assertIsNone(classify_tcg_product("Pokémon – Mes origamis", section="recherche-pokemon"))
         self.assertIsNone(classify_tcg_product("Pokémon – Évoli", section="recherche-pokemon"))
 
-        # Real TCG products & accessories MUST be kept, with NO false "DE" from French "de"!
-        self.assertIsNotNone(classify_tcg_product("Boîte 30 Boosters de 5 cartes Mega M2 Inferno X Pokémon", section="recherche-pokemon"))
-        self.assertIsNotNone(classify_tcg_product("Boîte 10 Boosters de 10 cartes Scarlet et Violet Pokémon", section="recherche-pokemon"))
-        self.assertIsNotNone(classify_tcg_product("Coffret Illustration Premiers partenaires Série Pokémon", section="recherche-pokemon"))
-        self.assertIsNotNone(classify_tcg_product("Présentoir boosters série Noir et blanc Pokémon", section="recherche-pokemon"))
-        self.assertIsNotNone(classify_tcg_product("Protection acrylique rigide pour Coffret ETB Pokémon", section="recherche-pokemon"))
+        # Non-TCG items MUST still be rejected even when section_game_hint='pokemon'
+        self.assertIsNone(classify_tcg_product("Pokémon – Mes origamis", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon – Évoli", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNone(classify_tcg_product("Pokémon – Cartes à gratter – Les Pokémon de Paldea", section="recherche-pokemon", section_game_hint="pokemon"))
+
+        # Real TCG products (including Point Plus titles truncated before "Pokémon") MUST be kept!
+        self.assertIsNotNone(classify_tcg_product("Boîte 30 Boosters de 5 cartes Mega M2 Inferno X...", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Boîte 10 Boosters de 10 cartes Scarlet et Viole...", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Coffret Illustration Premiers partenaires Série...", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Présentoir boosters série Noir et blanc – NOIR ...", section="recherche-pokemon", section_game_hint="pokemon"))
+        self.assertIsNotNone(classify_tcg_product("Protection acrylique rigide pour Coffret ETB Po...", section="recherche-pokemon", section_game_hint="pokemon"))
         self.assertIsNotNone(classify_tcg_product("Album 9 cases A4 pour 396 cartes Pokémon Phoenix", section="recherche-pokemon"))
         self.assertIsNotNone(classify_tcg_product("Bundle 6 boosters ME 2.5 Méga-Évolution – Héros", section="recherche-pokemon"))
         self.assertIsNotNone(classify_tcg_product("Kit du dresseur 2026 Pokémon", section="recherche-pokemon"))

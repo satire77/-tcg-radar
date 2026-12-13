@@ -63,9 +63,9 @@ _POKEMON_STRONG_PATTERNS = [
     re.compile(r"\bpokemon\b", re.I),
     re.compile(r"\bpokeball\b|\bpoke\s+ball\b", re.I),
     re.compile(r"\bpikachu\b|\bdracaufeu\b|\bcharizard\b|\bevoli\b|\beevee\b|\bmewtwo\b|\brayquaza\b|\bectoplasma\b|\bgengar\b|\bnoctali\b|\bumbreon\b", re.I),
-    re.compile(r"\bscarlet\s*&?\s*violet\b|\becarlate\s*(?:&|et)\s*violet\b", re.I),
+    re.compile(r"\bscarlet\s*(?:&|et)\s*viole\w*\b|\becarlate\s*(?:&|et)\s*viole\w*\b", re.I),
     re.compile(r"\b(?:ev|sv|me)\s*0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)\s*1[0-5](?:\.5)?\b", re.I),
-    re.compile(r"\bterastal\b|\bprismatic\s+evolutions?\b|\bdestined\s+rivals\b|\bblack\s+bolt\b|\bwhite\s+flare\b|\bgem\s+pack\b|\b151\b.*\b(?:booster|display|etb|coffret|tin|box)\b", re.I),
+    re.compile(r"\bterastal\b|\bprismatic\s+evolutions?\b|\bdestined\s+rivals\b|\bblack\s+bolt\b|\bwhite\s+flare\b|\bgem\s+pack\b|\binferno\s+x\b|\betb\b|\belite\s+trainer\b|\b151\b.*\b(?:booster|display|etb|coffret|tin|box)\b", re.I),
     re.compile(r"\bpack\s+partage\b|\bpokact[\-\s]?\d+\b", re.I),
 ]
 
