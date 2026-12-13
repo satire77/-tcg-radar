@@ -3,7 +3,7 @@
 Application web privée installable sur iPhone (PWA) pour surveiller les **nouveautés**, **retours en stock** et **précommandes** **Pokémon TCG** et **One Piece TCG** (toutes langues, tous produits) sur :
 
 1. **Distriwiz** (`https://distriwiz.com`)
-2. **Point Plus / NAP Retail** (`https://pointplus.nap-retail.com`)
+2. **NAP Presse** (`https://pointplus.nap-retail.com`)
 
 ## Fonctionnalités
 

@@ -1,4 +1,4 @@
-name: Autonomous Cloud Scan (Distriwiz & Point Plus)
+name: Autonomous Cloud Scan (Distriwiz & NAP Presse)
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       site:
-        description: "Site à scanner (all = Distriwiz + Point Plus)"
+        description: "Site à scanner (all = Distriwiz + NAP Presse)"
         required: false
         default: "all"
         type: choice
@@ -67,7 +67,7 @@ jobs:
           fi
 
   scan_pointplus:
-    name: Scan Point Plus
+    name: Scan NAP Presse
     if: github.event_name == 'schedule' || github.event.inputs.site == 'all' || github.event.inputs.site == 'pointplus' || github.event.inputs.site == ''
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -103,7 +103,7 @@ jobs:
         if: steps.check_secrets.outputs.configured == 'true'
         run: pip install -r requirements.txt
 
-      - name: Run autonomous Point Plus scan
+      - name: Run autonomous NAP Presse scan
         if: steps.check_secrets.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -208,7 +208,7 @@ CREATE INDEX IF NOT EXISTS idx_scans_started ON scan_runs(started_at);
 
 DEFAULT_SITES = [
     ("distriwiz", "Distriwiz", "https://distriwiz.com"),
-    ("pointplus", "Point Plus (NAP Retail)", "https://pointplus.nap-retail.com"),
+    ("pointplus", "NAP Presse", "https://pointplus.nap-retail.com"),
 ]
 
 
@@ -371,7 +371,7 @@ def init_db() -> None:
                 )
 
         for site_key, display_name, base_url in DEFAULT_SITES:
-            exists = db.fetchone("SELECT id FROM site_accounts WHERE site_key = ?", (site_key,))
+            exists = db.fetchone("SELECT id, display_name FROM site_accounts WHERE site_key = ?", (site_key,))
             if not exists:
                 db.execute(
                     """
@@ -392,6 +392,11 @@ def init_db() -> None:
                         0,
                         now,
                     ),
+                )
+            elif exists.get("display_name") != display_name:
+                db.execute(
+                    "UPDATE site_accounts SET display_name = ?, updated_at = ? WHERE id = ?",
+                    (display_name, now, exists["id"]),
                 )
 
         cleanup_catalog_with_filter(db)

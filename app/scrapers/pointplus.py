@@ -124,7 +124,7 @@ def extract_pointplus_login_payload(html: str, username: str, password: str) -> 
         or root.find("form")
     )
     if not form:
-        raise ScraperError("Formulaire de connexion Point Plus introuvable.")
+        raise ScraperError("Formulaire de connexion NAP Presse introuvable.")
 
     action = abs_url(POINTPLUS_BASE, form.attr("action") or "/customer/account/loginPost/")
     form_key_input = form.find("input", predicate=lambda n: n.attr("name") == "form_key")
@@ -442,7 +442,7 @@ class PointPlusScraper:
     async def _login(self, client, username: str, password: str) -> str:
         resp_get = await client.get(POINTPLUS_LOGIN_URL)
         if resp_get.status_code >= 400:
-            raise ScraperError(f"Point Plus inaccessible (HTTP {resp_get.status_code}).")
+            raise ScraperError(f"NAP Presse inaccessible (HTTP {resp_get.status_code}).")
 
         action, payload = extract_pointplus_login_payload(resp_get.text, username, password)
         resp_post = await client.post_form(
@@ -455,7 +455,7 @@ class PointPlusScraper:
         )
 
         if resp_post.status_code >= 400:
-            raise AuthError(f"Point Plus a refusé la requête (HTTP {resp_post.status_code}).")
+            raise AuthError(f"NAP Presse a refusé la requête (HTTP {resp_post.status_code}).")
 
         final_url = resp_post.url.lower()
         body = resp_post.text
@@ -475,22 +475,22 @@ class PointPlusScraper:
         )
         if still_on_login or login_required_hdr or has_error:
             if magento_err:
-                raise AuthError(f"Point Plus : {magento_err}")
-            raise AuthError("Échec de connexion à Point Plus : vérifie ton email et ton mot de passe.")
+                raise AuthError(f"NAP Presse : {magento_err}")
+            raise AuthError("Échec de connexion à NAP Presse : vérifie ton email et ton mot de passe.")
 
         return body
 
     async def test_login(self, username: str, password: str) -> tuple[bool, str]:
         if not username or not password:
-            return False, "Renseigne ton email et ton mot de passe Point Plus."
+            return False, "Renseigne ton email et ton mot de passe NAP Presse."
         try:
             async with build_http_client(self.timeout_seconds) as client:
                 await self._login(client, username, password)
-            return True, "Connexion à Point Plus réussie !"
+            return True, "Connexion à NAP Presse réussie !"
         except AuthError as exc:
             return False, str(exc)
         except Exception as exc:
-            return False, f"Erreur de connexion Point Plus : {exc}"
+            return False, f"Erreur de connexion NAP Presse : {exc}"
 
     async def scrape(self, username: str, password: str) -> list[ScrapedProduct]:
         merged: dict[str, ScrapedProduct] = {}
@@ -530,7 +530,7 @@ class PointPlusScraper:
                         if resp.status_code >= 400:
                             break
                         if "/customer/account/login" in resp.url.lower():
-                            raise AuthError("Session Point Plus expirée pendant le scan.")
+                            raise AuthError("Session NAP Presse expirée pendant le scan.")
 
                         # If scanning the main precommandes page, also follow any TCG preorder sub-links
                         if section_name == "precommandes" and page_num == 1:

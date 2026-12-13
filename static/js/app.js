@@ -14,7 +14,7 @@ const state = {
 
 const SITE_NAMES = {
   distriwiz: "Distriwiz",
-  pointplus: "Point Plus",
+  pointplus: "NAP Presse",
 };
 
 function esc(value) {

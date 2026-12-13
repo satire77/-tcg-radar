@@ -6,10 +6,11 @@ cd /d "%~dp0"
 net session >nul 2>&1
 if errorlevel 1 goto :need_admin
 
+taskkill /F /IM pythonw.exe >nul 2>&1
 schtasks /End /TN "TCG_Radar_PointPlus" >nul 2>&1
 schtasks /Delete /TN "TCG_Radar_PointPlus" /F
 echo.
-echo [OK] Operation terminee.
+echo [OK] Tache de fond arretee et supprimee. Tu peux maintenant supprimer ce dossier.
 echo.
 pause
 exit /b 0

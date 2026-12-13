@@ -22,7 +22,7 @@ GAME_META = {
 
 SITE_LABELS = {
     "distriwiz": "Distriwiz",
-    "pointplus": "Point Plus",
+    "pointplus": "NAP Presse",
 }
 
 

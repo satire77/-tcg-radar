@@ -1,4 +1,4 @@
-const CACHE_NAME = "tcg-radar-v8";
+const CACHE_NAME = "tcg-radar-v9";
 const SHELL_ASSETS = [
   "/static/icons/icon-192.png",
   "/static/icons/icon-180.png",
