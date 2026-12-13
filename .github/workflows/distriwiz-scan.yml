@@ -1,4 +1,4 @@
-name: Autonomous Cloud Scan (Distriwiz)
+name: Autonomous Cloud Scan (Distriwiz & Point Plus)
 
 on:
   schedule:
@@ -7,23 +7,24 @@ on:
   workflow_dispatch:
     inputs:
       site:
-        description: "Site à scanner (distriwiz par défaut)"
+        description: "Site à scanner (all = Distriwiz + Point Plus)"
         required: false
-        default: "distriwiz"
+        default: "all"
         type: choice
         options:
+          - all
           - distriwiz
           - pointplus
-          - all
-
-concurrency:
-  group: tcg-radar-cloud-scan
-  cancel-in-progress: false
 
 jobs:
-  scan:
+  scan_distriwiz:
+    name: Scan Distriwiz
+    if: github.event_name == 'schedule' || github.event.inputs.site == 'all' || github.event.inputs.site == 'distriwiz' || github.event.inputs.site == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: tcg-radar-cloud-distriwiz
+      cancel-in-progress: false
     steps:
       - name: Check required secrets
         id: check_secrets
@@ -33,7 +34,7 @@ jobs:
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Ajoute DATABASE_URL et ENCRYPTION_KEY dans Settings -> Secrets and variables -> Actions pour activer le scan cloud autonome."
+            echo "::notice::Ajoute DATABASE_URL et ENCRYPTION_KEY dans Settings -> Secrets and variables -> Actions."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -53,15 +54,63 @@ jobs:
         if: steps.check_secrets.outputs.configured == 'true'
         run: pip install -r requirements.txt
 
-      - name: Run autonomous scan
+      - name: Run autonomous Distriwiz scan
         if: steps.check_secrets.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
-          TARGET_SITE: ${{ github.event.inputs.site || 'distriwiz' }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             python -m app.local_worker --site distriwiz --once --respect-hours
           else
-            python -m app.local_worker --site "$TARGET_SITE" --once
+            python -m app.local_worker --site distriwiz --once
+          fi
+
+  scan_pointplus:
+    name: Scan Point Plus
+    if: github.event_name == 'schedule' || github.event.inputs.site == 'all' || github.event.inputs.site == 'pointplus' || github.event.inputs.site == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: tcg-radar-cloud-pointplus
+      cancel-in-progress: false
+    steps:
+      - name: Check required secrets
+        id: check_secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Ajoute DATABASE_URL et ENCRYPTION_KEY dans Settings -> Secrets and variables -> Actions."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Run autonomous Point Plus scan
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python -m app.local_worker --site pointplus --once --respect-hours
+          else
+            python -m app.local_worker --site pointplus --once
           fi

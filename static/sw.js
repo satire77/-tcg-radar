@@ -1,7 +1,5 @@
-const CACHE_NAME = "tcg-radar-v7";
+const CACHE_NAME = "tcg-radar-v8";
 const SHELL_ASSETS = [
-  "/static/css/app.css",
-  "/static/js/app.js",
   "/static/icons/icon-192.png",
   "/static/icons/icon-180.png",
   "/manifest.webmanifest"
@@ -31,10 +29,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML navigation, cache-first for static assets
-  if (req.mode === "navigate") {
+  // Network-first for HTML navigation and JS/CSS assets so UI updates arrive immediately on iPhone
+  if (
+    req.mode === "navigate" ||
+    url.pathname.startsWith("/static/js/") ||
+    url.pathname.startsWith("/static/css/")
+  ) {
     event.respondWith(
-      fetch(req).catch(() => caches.match(req))
+      fetch(req)
+        .then((resp) => {
+          if (resp && resp.status === 200) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return resp;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }
