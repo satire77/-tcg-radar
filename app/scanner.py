@@ -216,8 +216,10 @@ def sync_scraped_products(
 
             became_in_stock = prev_stock in {"out_of_stock", "preorder"} and item.stock_status == "in_stock"
             entered_restock_section = (not prev_restock_section) and item.in_restock_section
-            became_preorder = (item.is_preorder or item.stock_status == "preorder") and (
-                (not prev_preorder) or prev_stock == "out_of_stock"
+            became_preorder = (
+                item.stock_status != "out_of_stock"
+                and (item.is_preorder or item.stock_status == "preorder")
+                and ((not prev_preorder) or prev_stock == "out_of_stock")
             )
             became_out_of_stock = prev_stock in {"in_stock", "preorder"} and item.stock_status == "out_of_stock"
 

@@ -947,6 +947,43 @@ class TestEndToEndApp(unittest.TestCase):
             self.assertEqual(len(r_live.created_alerts), 1)
             self.assertEqual(r_live.created_alerts[0]["event_type"], "RESTOCK")
 
+            # Out-of-stock coming-soon product (is_preorder=True, stock_status=out_of_stock) must NEVER spam PREORDER
+            oos_preorder = ScrapedProduct(
+                site_key="pointplus",
+                external_id="SV9A-OOS",
+                title="DISPLAY SV9A HEAT ARENA (COREEN) 30 BOOSTERS",
+                url="https://distriwiz.com/sv9a",
+                game="pokemon",
+                language="KR",
+                stock_status="out_of_stock",
+                is_preorder=True,
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_pre1 = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_live, oos_preorder])
+            self.assertEqual(len(r_pre1.created_alerts), 1)  # First detection only
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_pre2 = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_live, oos_preorder])
+            self.assertEqual(len(r_pre2.created_alerts), 0)  # Must NOT duplicate!
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_pre3 = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_live, oos_preorder])
+            self.assertEqual(len(r_pre3.created_alerts), 0)  # Still 0!
+
+            # Once the preorder actually opens (stock_status='preorder'), alert PREORDER once
+            open_preorder = ScrapedProduct(
+                site_key="pointplus",
+                external_id="SV9A-OOS",
+                title="DISPLAY SV9A HEAT ARENA (COREEN) 30 BOOSTERS",
+                url="https://distriwiz.com/sv9a",
+                game="pokemon",
+                language="KR",
+                stock_status="preorder",
+                is_preorder=True,
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_pre_open = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b, pack_live, open_preorder])
+            self.assertEqual(len(r_pre_open.created_alerts), 1)
+            self.assertEqual(r_pre_open.created_alerts[0]["event_type"], "PREORDER")
+
             # Clean up so shared TestEndToEndApp DB remains untouched for other tests
             db.execute("DELETE FROM alert_events WHERE site_key = 'pointplus'")
             db.execute("DELETE FROM products WHERE site_key = 'pointplus'")

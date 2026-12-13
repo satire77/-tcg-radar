@@ -497,10 +497,18 @@ def cleanup_catalog_with_filter(db: DB) -> dict[str, int]:
                 updated_lang += 1
 
     # Also clean stale non-TCG alert events while preserving valid alerts whose titles were truncated
-    alert_rows = db.fetchall("SELECT id, title, game FROM alert_events")
+    alert_rows = db.fetchall("SELECT id, product_id, event_type, title, game FROM alert_events ORDER BY created_at DESC, id DESC")
+    seen_preorder_products: set[int] = set()
     for arow in alert_rows:
         ahint = arow.get("game") if arow.get("game") in {"pokemon", "one_piece"} else None
         if classify_tcg_product(title=arow["title"], section_game_hint=ahint) is None:
             db.execute("DELETE FROM alert_events WHERE id = ?", (arow["id"],))
+            continue
+        if arow.get("event_type") == "PREORDER" and arow.get("product_id") is not None:
+            pid = int(arow["product_id"])
+            if pid in seen_preorder_products:
+                db.execute("DELETE FROM alert_events WHERE id = ?", (arow["id"],))
+            else:
+                seen_preorder_products.add(pid)
 
     return {"removed": removed, "restored": restored, "updated_lang": updated_lang}
