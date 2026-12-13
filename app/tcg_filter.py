@@ -66,6 +66,7 @@ _POKEMON_STRONG_PATTERNS = [
     re.compile(r"\bscarlet\s*&?\s*violet\b|\becarlate\s*(?:&|et)\s*violet\b", re.I),
     re.compile(r"\b(?:ev|sv|me)\s*0?[1-9](?:\.5)?\b|\b(?:ev|sv|me)\s*1[0-5](?:\.5)?\b", re.I),
     re.compile(r"\bterastal\b|\bprismatic\s+evolutions?\b|\bdestined\s+rivals\b|\bblack\s+bolt\b|\bwhite\s+flare\b|\bgem\s+pack\b|\b151\b.*\b(?:booster|display|etb|coffret|tin|box)\b", re.I),
+    re.compile(r"\bpack\s+partage\b|\bpokact[\-\s]?\d+\b", re.I),
 ]
 
 # Other TCGs to exclude unless Pokémon or One Piece is explicitly present

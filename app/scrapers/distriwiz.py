@@ -41,30 +41,30 @@ DISTRIWIZ_SECTIONS: list[SectionSpec] = [
     SectionSpec(
         name="nouveautes",
         path="/fr/cataloguegrille-selection=nouveautes",
-        max_pages=4,
+        max_pages=5,
     ),
     SectionSpec(
         name="coming-soon",
         path="/fr/cataloguegrille-selection=coming-soon",
-        max_pages=4,
+        max_pages=5,
         is_preorder_section=True,
     ),
     SectionSpec(
         name="retour-en-stock",
         path="/fr/cataloguegrille-selection=retour-en-stock",
-        max_pages=4,
+        max_pages=5,
         is_restock_section=True,
     ),
     SectionSpec(
         name="famille-pokemon",
         path="/fr/cataloguegrille-famille=pokemon&id=s91tsca27n",
-        max_pages=8,
+        max_pages=10,
         game_hint="pokemon",
     ),
     SectionSpec(
         name="cartes-a-jouer",
         path="/fr/cataloguegrille-rayon=cartes-a-jouer&id=ugy34dxaw4",
-        max_pages=8,
+        max_pages=10,
     ),
 ]
 
@@ -215,28 +215,32 @@ def parse_distriwiz_catalog_html(html: str, section: SectionSpec) -> tuple[list[
         if not title:
             continue
 
-        brand_el = card.find(predicate=lambda n: bool(re.search(r"LabelBrand", n.attr("id"), re.I))) or card.find(
-            predicate=lambda n: n.has_class("brand")
-        )
-        brand = clean_text(brand_el.text()) if brand_el else None
-
-        classification = classify_tcg_product(
-            title=title,
-            brand=brand,
-            section=section.name,
-            section_game_hint=section.game_hint,
-        )
-        if classification is None:
-            continue
-
         href = title_link.attr("href") if title_link else ""
         if not href or "login.aspx" in href.lower():
             url = abs_url(DISTRIWIZ_BASE, section.path)
         else:
             url = abs_url(DISTRIWIZ_BASE, href)
 
-        image_url = abs_url(DISTRIWIZ_BASE, img.attr("src")) if img and img.attr("src") else None
         external_id = _extract_id_from_card(card, title, url)
+
+        brand_el = card.find(predicate=lambda n: bool(re.search(r"LabelBrand", n.attr("id"), re.I))) or card.find(
+            predicate=lambda n: n.has_class("brand")
+        )
+        brand = clean_text(brand_el.text()) if brand_el else None
+        effective_brand = brand or (
+            "POKEMON" if external_id.upper().startswith(("POKACT", "POK")) else None
+        )
+
+        classification = classify_tcg_product(
+            title=title,
+            brand=effective_brand,
+            section=section.name,
+            section_game_hint=section.game_hint,
+        )
+        if classification is None:
+            continue
+
+        image_url = abs_url(DISTRIWIZ_BASE, img.attr("src")) if img and img.attr("src") else None
 
         price_el = card.find(
             predicate=lambda n: bool(re.search(r"Price|Prix|Tarif", n.attr("id"), re.I))
@@ -256,7 +260,7 @@ def parse_distriwiz_catalog_html(html: str, section: SectionSpec) -> tuple[list[
                 url=url,
                 game=classification.game,
                 language=classification.language,
-                brand=brand,
+                brand=effective_brand,
                 section=section.name,
                 image_url=image_url,
                 price_text=price_text,
@@ -277,7 +281,7 @@ def parse_distriwiz_catalog_html(html: str, section: SectionSpec) -> tuple[list[
 
 
 def discover_extra_distriwiz_sections(html: str, existing_paths: set[str]) -> list[SectionSpec]:
-    """Auto-discover any One Piece category/brand pages present in the Distriwiz menu."""
+    """Auto-discover One Piece and promo/action/pack-partage pages present in the Distriwiz menu."""
     root = parse_html(html)
     extras: list[SectionSpec] = []
     seen = set(existing_paths)
@@ -287,9 +291,15 @@ def discover_extra_distriwiz_sections(html: str, existing_paths: set[str]) -> li
         href_low = href.lower()
         if "cataloguegrille-" not in href_low or href in seen:
             continue
-        if any(k in href_low for k in ("one-piece", "onepiece", "one_piece")):
+        link_norm = normalize_text(f"{a.text(' ')} {href}")
+        if any(k in href_low or k in link_norm for k in ("one-piece", "onepiece", "one_piece", "one piece")):
             seen.add(href)
-            extras.append(SectionSpec(name="one-piece", path=href, max_pages=5, game_hint="one_piece"))
+            extras.append(SectionSpec(name="one-piece", path=href, max_pages=6, game_hint="one_piece"))
+        elif any(k in href_low or k in link_norm for k in ("pack-partage", "pack partage", "selection=action", "selection=promo", "actions", "promotions", "destockage")):
+            seen.add(href)
+            extras.append(SectionSpec(name="actions-promos", path=href, max_pages=4))
+        if len(extras) >= 6:
+            break
     return extras
 
 

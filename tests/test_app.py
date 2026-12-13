@@ -226,6 +226,37 @@ class TestUnitComponents(unittest.TestCase):
         self.assertEqual(items[0].stock_status, "preorder")
         self.assertEqual(next_url, "https://distriwiz.com/fr/cataloguegrille-selection=coming-soon&page=2")
 
+        # Distriwiz PACK PARTAGE / POKACT-* must be detected even without LabelBrand on nouveautes
+        pack_partage_html = """
+        <div class="border-product">
+          <table><tr><td>
+            <h3><span id="ctl00_LabelId">POKACT-046</span></h3>
+            <h3><a id="ctl00_HyperLinkDesignatio" href="/fr/produit-pokact-046">PACK PARTAGE-046 "AVANT NOEL"</a></h3>
+            <span id="ctl00_LabelPrice">€ 695.00 HTVA/Unitaire</span>
+            <button>Ajouter au panier</button>
+          </td></tr></table>
+        </div>
+        """
+        nouveautes = next(s for s in DISTRIWIZ_SECTIONS if s.name == "nouveautes")
+        pack_items, _ = parse_distriwiz_catalog_html(pack_partage_html, nouveautes)
+        self.assertEqual(len(pack_items), 1)
+        self.assertEqual(pack_items[0].external_id, "POKACT-046")
+        self.assertEqual(pack_items[0].game, "pokemon")
+        self.assertEqual(pack_items[0].stock_status, "in_stock")
+
+        from app.scrapers.distriwiz import discover_extra_distriwiz_sections
+
+        menu_html = """
+        <nav>
+          <a href="/fr/cataloguegrille-selection=actions">Actions & Packs</a>
+          <a href="/fr/cataloguegrille-famille=one-piece">One Piece</a>
+        </nav>
+        """
+        extras = discover_extra_distriwiz_sections(menu_html, set())
+        self.assertEqual(len(extras), 2)
+        self.assertTrue(any(s.name == "actions-promos" for s in extras))
+        self.assertTrue(any(s.name == "one-piece" for s in extras))
+
     def test_pointplus_login_categories_and_catalog_parsers(self):
         login_html = """
         <form action="https://pointplus.nap-retail.com/customer/account/loginPost/" method="post" id="login-form">
@@ -361,7 +392,12 @@ class TestUnitComponents(unittest.TestCase):
 
     def test_local_worker_env_loader(self):
         from pathlib import Path
-        from app.local_worker import load_env_file
+        from app.local_worker import _parse_worker_sites, load_env_file
+
+        self.assertEqual(_parse_worker_sites("all"), ["pointplus", "distriwiz"])
+        self.assertEqual(_parse_worker_sites(""), ["pointplus", "distriwiz"])
+        self.assertEqual(_parse_worker_sites("pointplus"), ["pointplus"])
+        self.assertEqual(_parse_worker_sites("pointplus,distriwiz"), ["pointplus", "distriwiz"])
 
         with tempfile.TemporaryDirectory() as td:
             env_file = Path(td) / ".env.local"

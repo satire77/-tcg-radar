@@ -21,7 +21,7 @@ if [ ! -f ".env.local" ]; then
   cat > .env.local <<EOF
 DATABASE_URL=${DB_URL}
 ENCRYPTION_KEY=${ENC_KEY}
-WORKER_SITE=pointplus
+WORKER_SITE=all
 EOF
   echo ""
   echo "Configuration sauvegardee dans .env.local !"
@@ -36,8 +36,8 @@ if [ ! -x ".venv/bin/python" ]; then
   echo ""
 fi
 
-echo "Demarrage de la surveillance Point Plus..."
+echo "Demarrage de la surveillance Point Plus + Distriwiz..."
 echo "(Tu peux reduire cette fenetre, ne la ferme pas.)"
 echo ""
-.venv/bin/python -m app.local_worker --site pointplus
+.venv/bin/python -m app.local_worker --site all
 read -p "Appuie sur Entree pour fermer..."

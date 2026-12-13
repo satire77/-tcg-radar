@@ -48,7 +48,7 @@ def ensure_env_local() -> None:
             print("   [!] ENCRYPTION_KEY ne peut pas etre vide.")
 
     ENV_LOCAL.write_text(
-        f"DATABASE_URL={db_url}\nENCRYPTION_KEY={enc_key}\nWORKER_SITE=pointplus\n",
+        f"DATABASE_URL={db_url}\nENCRYPTION_KEY={enc_key}\nWORKER_SITE=all\n",
         encoding="utf-8",
     )
     print()
@@ -75,16 +75,16 @@ def ensure_venv() -> Path:
 
 
 def run_test_scan(vpy: Path) -> bool:
-    print("Test immediat de connexion et scan Point Plus depuis cette caisse...")
+    print("Test immediat de connexion et scan Point Plus + Distriwiz depuis cette caisse...")
     res = subprocess.run(
-        [str(vpy), "-m", "app.local_worker", "--site", "pointplus", "--once"],
+        [str(vpy), "-m", "app.local_worker", "--site", "all", "--once"],
         cwd=str(BASE_DIR),
     )
     return res.returncode == 0
 
 
 def _stop_running_worker() -> None:
-    """Stop any previously running Point Plus background worker so updates take effect immediately."""
+    """Stop any previously running background worker so updates take effect immediately."""
     pid_file = BASE_DIR / "worker.pid"
     if pid_file.is_file():
         try:
@@ -120,7 +120,7 @@ def install_windows_task() -> None:
     vbs_content = (
         'Set WshShell = CreateObject("WScript.Shell")\r\n'
         f'WshShell.CurrentDirectory = "{app_dir_str}"\r\n'
-        f'WshShell.Run """{vpyw_str}"" -m app.local_worker --site pointplus", 0, False\r\n'
+        f'WshShell.Run """{vpyw_str}"" -m app.local_worker --site all", 0, False\r\n'
     )
     vbs_path.write_text(vbs_content, encoding="utf-8")
 
@@ -145,7 +145,7 @@ def install_windows_task() -> None:
     print("  [OK] TOUT EST INSTALLE ET ACTIF EN ARRIERE-PLAN !")
     print("==============================================================")
     print()
-    print("- Point Plus est surveille automatiquement toutes les 20 min")
+    print("- Point Plus ET Distriwiz sont surveilles automatiquement")
     print("  entre 7h et 23h, sans aucune fenetre a l'ecran.")
     print("- La tache redemarre toute seule chaque matin a l'allumage.")
     print("- Les alertes arrivent sur ton Telegram et ton appli iPhone !")
@@ -165,7 +165,7 @@ def uninstall_windows_task() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Installateur Windows TCG Radar (Point Plus)")
+    parser = argparse.ArgumentParser(description="Installateur Windows TCG Radar (Point Plus & Distriwiz)")
     parser.add_argument("--mode", choices=["install", "run", "uninstall"], default="install")
     args = parser.parse_args()
 
@@ -178,7 +178,7 @@ def main() -> None:
         vpy = ensure_venv()
 
         if args.mode == "run":
-            subprocess.run([str(vpy), "-m", "app.local_worker", "--site", "pointplus"], cwd=str(BASE_DIR))
+            subprocess.run([str(vpy), "-m", "app.local_worker", "--site", "all"], cwd=str(BASE_DIR))
             return
 
         ok = run_test_scan(vpy)

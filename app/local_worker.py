@@ -57,12 +57,22 @@ def _paris_clock() -> str:
     return datetime.now(ZoneInfo(get_settings().timezone)).strftime("%H:%M:%S")
 
 
+def _parse_worker_sites(raw_site: str | None) -> list[str]:
+    raw = (raw_site or "").strip().lower()
+    if not raw or raw in {"all", "both", "*"}:
+        return ["pointplus", "distriwiz"]
+    parts = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    return parts or ["pointplus", "distriwiz"]
+
+
 async def worker_loop(site_key: str, run_once: bool = False, logger: logging.Logger | None = None) -> None:
     log = logger or logging.getLogger("tcg_radar.worker")
     init_db()
     settings = get_settings()
+    sites = _parse_worker_sites(site_key)
+    sites_label = ", ".join(sites)
     log.info("====================================================")
-    log.info("TCG Radar — Surveillance locale (%s)", site_key)
+    log.info("TCG Radar — Surveillance locale (%s)", sites_label)
     log.info("Base connectee : %s", settings.db_backend_label)
     log.info("====================================================")
 
@@ -87,25 +97,30 @@ async def worker_loop(site_key: str, run_once: bool = False, logger: logging.Log
 
             active, _ = is_within_active_hours(start_h, end_h)
             if first_run or active:
-                log.info("[%s] Lancement du scan (%s)...", _paris_clock(), site_key)
-                res = await run_scan(
-                    trigger="local",
-                    force=first_run or run_once,
-                    site_key=site_key,
-                    ignore_enabled=True,
-                )
-                log.info(
-                    "[%s] Resultat : %s",
-                    _paris_clock(),
-                    res.get("summary") or res.get("message") or res.get("status"),
-                )
-                if res.get("alerts_created"):
-                    log.info(
-                        "[%s] Alertes creees : %s (Telegram envoyes : %s)",
-                        _paris_clock(),
-                        res["alerts_created"],
-                        res.get("telegram_sent", 0),
+                for sk in sites:
+                    log.info("[%s] Lancement du scan (%s)...", _paris_clock(), sk)
+                    # Point Plus is disabled on Render (IP block), so the local worker always scans it.
+                    # Distriwiz respects its enabled toggle in the app (enabled by default).
+                    res = await run_scan(
+                        trigger="local",
+                        force=first_run or run_once,
+                        site_key=sk,
+                        ignore_enabled=(sk == "pointplus"),
                     )
+                    log.info(
+                        "[%s] Resultat (%s) : %s",
+                        _paris_clock(),
+                        sk,
+                        res.get("summary") or res.get("message") or res.get("status"),
+                    )
+                    if res.get("alerts_created"):
+                        log.info(
+                            "[%s] Alertes creees (%s) : %s (Telegram envoyes : %s)",
+                            _paris_clock(),
+                            sk,
+                            res["alerts_created"],
+                            res.get("telegram_sent", 0),
+                        )
                 first_run = False
             else:
                 log.info(
@@ -137,11 +152,11 @@ def main() -> None:
     load_env_file(base_dir / ".env")
     get_settings.cache_clear()
 
-    parser = argparse.ArgumentParser(description="Worker local TCG Radar (Point Plus)")
+    parser = argparse.ArgumentParser(description="Worker local TCG Radar (Point Plus & Distriwiz)")
     parser.add_argument(
         "--site",
-        default=os.getenv("WORKER_SITE", "pointplus"),
-        help="Site a surveiller (defaut: pointplus)",
+        default=os.getenv("WORKER_SITE", "all"),
+        help="Site(s) a surveiller : all, pointplus, distriwiz (defaut: all)",
     )
     parser.add_argument("--once", action="store_true", help="Effectuer un seul scan puis quitter")
     parser.add_argument(
