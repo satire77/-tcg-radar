@@ -2,7 +2,7 @@ name: Cloud Scan (Distriwiz & NAP Presse)
 
 on:
   schedule:
-    # Off-peak 5-minute schedule (avoids :00/:05 GitHub Actions congestion)
+    # Off-peak 5-minute schedule fallback
     - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
   workflow_dispatch:
     inputs:
@@ -15,6 +15,14 @@ on:
           - all
           - distriwiz
           - pointplus
+      force:
+        description: "Forcer même hors horaires (06h58-00h23)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   scan_distriwiz:
@@ -31,13 +39,14 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Secrets DATABASE_URL / ENCRYPTION_KEY manquants."
             exit 0
           fi
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$FORCE_RUN" != "true" ]; then
             PARIS_MIN=$((10#$(TZ="Europe/Paris" date +%H) * 60 + 10#$(TZ="Europe/Paris" date +%M)))
             # Plage active : 06h58 (418) -> 00h23 (23). Pause uniquement entre 00h23 et 06h57.
             if [ "$PARIS_MIN" -ge 23 ] && [ "$PARIS_MIN" -lt 418 ]; then
@@ -68,11 +77,12 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            python -m app.local_worker --site distriwiz --once --respect-hours
-          else
+          if [ "$FORCE_RUN" = "true" ]; then
             python -m app.local_worker --site distriwiz --once
+          else
+            python -m app.local_worker --site distriwiz --once --respect-hours
           fi
 
   scan_pointplus:
@@ -89,13 +99,14 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$ENCRYPTION_KEY" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Secrets DATABASE_URL / ENCRYPTION_KEY manquants."
             exit 0
           fi
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$FORCE_RUN" != "true" ]; then
             PARIS_MIN=$((10#$(TZ="Europe/Paris" date +%H) * 60 + 10#$(TZ="Europe/Paris" date +%M)))
             # Plage active : 06h58 (418) -> 00h23 (23). Pause uniquement entre 00h23 et 06h57.
             if [ "$PARIS_MIN" -ge 23 ] && [ "$PARIS_MIN" -lt 418 ]; then
@@ -126,9 +137,10 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            python -m app.local_worker --site pointplus --once --respect-hours
-          else
+          if [ "$FORCE_RUN" = "true" ]; then
             python -m app.local_worker --site pointplus --once
+          else
+            python -m app.local_worker --site pointplus --once --respect-hours
           fi
