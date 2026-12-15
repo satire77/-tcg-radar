@@ -232,7 +232,14 @@ def _detect_magento_stock(item: Node, title: str, section_name: str) -> tuple[st
         return ("preorder", True)
 
     has_cart_btn = bool(
-        item.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
+        item.find(
+            predicate=lambda n: n.has_class("btn-cart")
+            or n.has_class("in-stock")
+            or n.has_class("add-to-cart")
+            or n.has_class("addtocart")
+            or (n.tag in {"select", "input"} and "qty" in (n.attr("name") + " " + n.attr("class")).lower())
+            or (n.tag in {"button", "a"} and "cart" in (n.attr("class") + " " + n.attr("onclick")).lower())
+        )
         or "ajouter au panier" in text_norm
         or "en stock" in text_norm
     )
@@ -269,7 +276,14 @@ def verify_pointplus_product_page_stock(html: str) -> Optional[str]:
         return "out_of_stock"
 
     has_cart_btn = bool(
-        main.find(predicate=lambda n: n.has_class("btn-cart") or n.has_class("in-stock"))
+        main.find(
+            predicate=lambda n: n.has_class("btn-cart")
+            or n.has_class("in-stock")
+            or n.has_class("add-to-cart")
+            or n.has_class("addtocart")
+            or (n.tag in {"select", "input"} and "qty" in (n.attr("name") + " " + n.attr("class")).lower())
+            or (n.tag in {"button", "a"} and "cart" in (n.attr("class") + " " + n.attr("onclick")).lower())
+        )
         or "ajouter au panier" in text_norm
     )
     if has_cart_btn:

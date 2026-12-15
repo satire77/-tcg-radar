@@ -72,8 +72,10 @@ function gameBadge(game) {
 
 function eventBadge(type) {
   if (type === "RESTOCK") return '<span class="badge badge-restock">🔥 Retour stock</span>';
+  if (type === "RELISTED") return '<span class="badge badge-preorder">🔄 Réapparition</span>';
   if (type === "PREORDER") return '<span class="badge badge-preorder">⏳ Précommande</span>';
   if (type === "OUT_OF_STOCK") return '<span class="badge badge-oos">❌ Rupture</span>';
+  if (type === "REMOVED") return '<span class="badge badge-oos">🗑️ Supprimé</span>';
   return '<span class="badge badge-new">🆕 Nouveau</span>';
 }
 
@@ -207,7 +209,7 @@ async function loadAlerts() {
         const siteLabel = SITE_NAMES[a.site_key] || a.site_key;
         const tgBadge = a.telegram_sent ? '<span class="badge badge-neutral">Telegram ✓</span>' : "";
         let alertStockBadge = "";
-        if (a.event_type === "NEW" || a.event_type === "PREORDER") {
+        if (a.event_type === "NEW" || a.event_type === "RELISTED" || a.event_type === "PREORDER") {
           const detLow = (a.details || "").toLowerCase();
           if (detLow.includes("hors stock") || a.stock_status === "out_of_stock") {
             alertStockBadge = '<span class="badge badge-oos">❌ Hors stock</span>';

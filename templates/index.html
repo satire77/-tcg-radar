@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/app.css?v=10" />
+  <link rel="stylesheet" href="/static/css/app.css?v=11" />
 </head>
 <body>
   <header class="app-header">
@@ -73,9 +73,11 @@
       <div class="filter-scroll" id="alert-type-filters">
         <button class="chip active" data-type="all" type="button">Tout</button>
         <button class="chip" data-type="NEW" type="button">🆕 Nouveaux</button>
+        <button class="chip" data-type="RELISTED" type="button">🔄 Réapparitions</button>
         <button class="chip" data-type="RESTOCK" type="button">🔥 Retours stock</button>
         <button class="chip" data-type="PREORDER" type="button">⏳ Précommandes</button>
         <button class="chip" data-type="OUT_OF_STOCK" type="button">❌ Ruptures</button>
+        <button class="chip" data-type="REMOVED" type="button">🗑️ Supprimés</button>
       </div>
 
       <div id="alerts-list" class="item-list"></div>
@@ -286,6 +288,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/static/js/app.js?v=10"></script>
+  <script src="/static/js/app.js?v=11"></script>
 </body>
 </html>

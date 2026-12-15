@@ -10,9 +10,11 @@ TELEGRAM_API_BASE = "https://api.telegram.org"
 
 EVENT_META = {
     "NEW": ("🆕", "NOUVEAU PRODUIT"),
+    "RELISTED": ("🔄", "RÉAPPARITION CATALOGUE"),
     "RESTOCK": ("🔥", "RETOUR EN STOCK"),
     "PREORDER": ("⏳", "PRÉCOMMANDE"),
     "OUT_OF_STOCK": ("❌", "RUPTURE DE STOCK"),
+    "REMOVED": ("🗑️", "SUPPRIMÉ DU CATALOGUE"),
 }
 
 GAME_META = {
@@ -54,13 +56,13 @@ def format_alert_message(
     if not effective_stock:
         if event_type == "RESTOCK":
             effective_stock = "in_stock"
-        elif event_type == "OUT_OF_STOCK":
+        elif event_type in {"OUT_OF_STOCK", "REMOVED"}:
             effective_stock = "out_of_stock"
         elif event_type == "PREORDER":
             effective_stock = "preorder"
 
     header_suffix = ""
-    if event_type == "NEW":
+    if event_type in {"NEW", "RELISTED"}:
         if effective_stock == "in_stock":
             header_suffix = " — ✅ EN STOCK"
         elif effective_stock == "out_of_stock":
@@ -68,7 +70,9 @@ def format_alert_message(
     elif event_type == "PREORDER" and effective_stock == "out_of_stock":
         header_suffix = " — ❌ HORS STOCK"
 
-    if effective_stock == "in_stock":
+    if event_type == "REMOVED":
+        stock_line = "📊 Statut : <b>🗑️ Retiré du catalogue</b>"
+    elif effective_stock == "in_stock":
         stock_line = "📊 Stock : <b>✅ EN STOCK</b>"
     elif effective_stock == "out_of_stock":
         stock_line = "📊 Stock : <b>❌ HORS STOCK</b>"

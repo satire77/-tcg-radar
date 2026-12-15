@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS products (
     is_preorder INTEGER NOT NULL DEFAULT 0,
     in_restock_section INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    in_catalog INTEGER NOT NULL DEFAULT 1,
     missed_scans INTEGER NOT NULL DEFAULT 0,
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS products (
     is_preorder BOOLEAN NOT NULL DEFAULT FALSE,
     in_restock_section BOOLEAN NOT NULL DEFAULT FALSE,
     hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    in_catalog BOOLEAN NOT NULL DEFAULT TRUE,
     missed_scans INTEGER NOT NULL DEFAULT 0,
     first_seen_at TIMESTAMPTZ NOT NULL,
     last_seen_at TIMESTAMPTZ NOT NULL,
@@ -330,6 +332,8 @@ def init_db() -> None:
             }
             if "hidden" not in pg_cols:
                 db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE")
+            if "in_catalog" not in pg_cols:
+                db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS in_catalog BOOLEAN NOT NULL DEFAULT TRUE")
             if "missed_scans" not in pg_cols:
                 db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS missed_scans INTEGER NOT NULL DEFAULT 0")
 
@@ -349,6 +353,8 @@ def init_db() -> None:
             cols = {c["name"] for c in db.fetchall("PRAGMA table_info(products)")}
             if "hidden" not in cols:
                 db.execute("ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            if "in_catalog" not in cols:
+                db.execute("ALTER TABLE products ADD COLUMN in_catalog INTEGER NOT NULL DEFAULT 1")
             if "missed_scans" not in cols:
                 db.execute("ALTER TABLE products ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0")
 

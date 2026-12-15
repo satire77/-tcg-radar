@@ -845,24 +845,29 @@ class TestEndToEndApp(unittest.TestCase):
             self.assertEqual(row_evoli["stock_status"], "in_stock")
             self.assertEqual(row_evoli["missed_scans"], 0)
 
-            # Healthy scan #1 without evoli -> missed_scans=1, still in_stock, no alert yet
+            # Healthy scans #1 & #2 without evoli -> missed_scans=1,2, still in_catalog, no alert yet
             site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
             r_miss1 = sync_scraped_products(db, site, [portfolio, stable_a, stable_b])
             self.assertEqual(len(r_miss1.created_alerts), 0)
-            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
-            self.assertEqual(row_evoli["stock_status"], "in_stock")
-            self.assertEqual(row_evoli["missed_scans"], 1)
-
-            # Healthy scan #2 without evoli -> transitions to out_of_stock + OUT_OF_STOCK alert (recently seen)
             site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
             r_miss2 = sync_scraped_products(db, site, [portfolio, stable_a, stable_b])
-            self.assertEqual(len(r_miss2.created_alerts), 1)
-            self.assertEqual(r_miss2.created_alerts[0]["event_type"], "OUT_OF_STOCK")
-            self.assertEqual(r_miss2.created_alerts[0]["title"], evoli.title)
-            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
-            self.assertEqual(row_evoli["stock_status"], "out_of_stock")
+            self.assertEqual(len(r_miss2.created_alerts), 0)
+            row_evoli = db.fetchone("SELECT stock_status, in_catalog, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "in_stock")
+            self.assertTrue(bool(row_evoli["in_catalog"]))
+            self.assertEqual(row_evoli["missed_scans"], 2)
 
-            # Scan #3: evoli reappears in stock AND portfolio moves from preorder -> in_stock!
+            # Healthy scan #3 without evoli -> transitions to in_catalog=False, out_of_stock + REMOVED alert
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_miss3 = sync_scraped_products(db, site, [portfolio, stable_a, stable_b])
+            self.assertEqual(len(r_miss3.created_alerts), 1)
+            self.assertEqual(r_miss3.created_alerts[0]["event_type"], "REMOVED")
+            self.assertEqual(r_miss3.created_alerts[0]["title"], evoli.title)
+            row_evoli = db.fetchone("SELECT stock_status, in_catalog, missed_scans FROM products WHERE external_id = '119879'")
+            self.assertEqual(row_evoli["stock_status"], "out_of_stock")
+            self.assertFalse(bool(row_evoli["in_catalog"]))
+
+            # Scan #4: evoli reappears in stock AND portfolio moves from preorder -> in_stock!
             portfolio_in_stock = ScrapedProduct(
                 site_key="pointplus",
                 external_id="119912",
@@ -877,23 +882,70 @@ class TestEndToEndApp(unittest.TestCase):
             alert_map = {a["title"]: a["event_type"] for a in r_back.created_alerts}
             self.assertEqual(alert_map.get(evoli.title), "RESTOCK")
             self.assertEqual(alert_map.get(portfolio.title), "RESTOCK")
-            row_evoli = db.fetchone("SELECT stock_status, missed_scans FROM products WHERE external_id = '119879'")
+            row_evoli = db.fetchone("SELECT stock_status, in_catalog, missed_scans FROM products WHERE external_id = '119879'")
             self.assertEqual(row_evoli["stock_status"], "in_stock")
+            self.assertTrue(bool(row_evoli["in_catalog"]))
             self.assertEqual(row_evoli["missed_scans"], 0)
 
-            # Stale disappearance (>6h old last_seen_at) transitions silently without spamming OUT_OF_STOCK
+            # Stale disappearance (>6h old last_seen_at) transitions silently without spamming REMOVED
             old_ts = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
             db.execute("UPDATE products SET last_seen_at = ? WHERE external_id = '119879'", (old_ts,))
-            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
-            sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
-            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
-            r_stale_miss = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
+            for _ in range(3):
+                site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+                r_stale_miss = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
             self.assertEqual(len(r_stale_miss.created_alerts), 0)
-            row_evoli = db.fetchone("SELECT stock_status FROM products WHERE external_id = '119879'")
+            row_evoli = db.fetchone("SELECT stock_status, in_catalog FROM products WHERE external_id = '119879'")
             self.assertEqual(row_evoli["stock_status"], "out_of_stock")
+            self.assertFalse(bool(row_evoli["in_catalog"]))
+
+            # Reappearing OUT OF STOCK after catalog removal MUST fire RELISTED (e.g. Booster ME06 on NAP Presse!)
+            from app.telegram_notifier import format_alert_message
+
+            evoli_oos = ScrapedProduct(
+                site_key="pointplus",
+                external_id="119879",
+                title="Pack 2 Boosters Evoli 30e Anniversaire Pokémon",
+                url="https://pointplus.nap-retail.com/119879",
+                game="pokemon",
+                stock_status="out_of_stock",
+            )
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_relist = sync_scraped_products(db, site, [evoli_oos, portfolio_in_stock, stable_a, stable_b])
+            self.assertEqual(len(r_relist.created_alerts), 1)
+            a_rel = r_relist.created_alerts[0]
+            self.assertEqual(a_rel["event_type"], "RELISTED")
+            tg_rel = format_alert_message(
+                event_type=a_rel["event_type"],
+                game=a_rel["game"],
+                site_key=a_rel["site_key"],
+                title=a_rel["title"],
+                url=a_rel["url"],
+                details=a_rel["details"],
+                stock_status=a_rel["stock_status"],
+            )
+            self.assertIn("RÉAPPARITION CATALOGUE — ❌ HORS STOCK", tg_rel)
+            self.assertIn("📊 Stock : <b>❌ HORS STOCK</b>", tg_rel)
+
+            # Removing an already out_of_stock item for 3 healthy scans MUST also fire REMOVED!
+            for _ in range(2):
+                site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+                sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
+            site = db.fetchone("SELECT * FROM site_accounts WHERE site_key = 'pointplus'")
+            r_rem_oos = sync_scraped_products(db, site, [portfolio_in_stock, stable_a, stable_b])
+            self.assertEqual(len(r_rem_oos.created_alerts), 1)
+            self.assertEqual(r_rem_oos.created_alerts[0]["event_type"], "REMOVED")
+            tg_rem = format_alert_message(
+                event_type=r_rem_oos.created_alerts[0]["event_type"],
+                game=r_rem_oos.created_alerts[0]["game"],
+                site_key=r_rem_oos.created_alerts[0]["site_key"],
+                title=r_rem_oos.created_alerts[0]["title"],
+                url=r_rem_oos.created_alerts[0]["url"],
+                details=r_rem_oos.created_alerts[0]["details"],
+                stock_status=r_rem_oos.created_alerts[0]["stock_status"],
+            )
+            self.assertIn("SUPPRIMÉ DU CATALOGUE", tg_rem)
 
             # NEW product listed out_of_stock first must say Hors stock, then fire RESTOCK when stock opens
-            from app.telegram_notifier import format_alert_message
 
             pack_oos = ScrapedProduct(
                 site_key="pointplus",
